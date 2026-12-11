@@ -1,0 +1,48 @@
+# Deploy da API no Render, declarado em código (Blueprint).
+#
+# Como funciona: no painel do Render, "New > Blueprint" apontando
+# para este repositório lê este arquivo e cria o serviço já com as
+# configurações abaixo. O banco fica no Neon (PostgreSQL gratuito
+# que não expira); os dados de conexão dele entram como variáveis
+# de ambiente no painel, nunca neste arquivo.
+#
+# Plano free: 512 MB de RAM e o serviço dorme após 15 minutos sem
+# requisições, demorando cerca de um minuto para acordar. Para uso
+# pessoal e portfólio isso é aceitável; se um dia incomodar, é só
+# trocar o plano no painel, sem mudar código.
+
+services:
+  - type: web
+    name: fintrack-api
+    runtime: docker
+    plan: free
+    # Virgínia fica perto da região us-east-1 do Neon, o que deixa
+    # a conversa entre API e banco rápida.
+    region: virginia
+    branch: main
+    # Todo push na main dispara um deploy novo automaticamente.
+    autoDeploy: true
+    envVars:
+      # Perfil de produção: sem Swagger aberto e segredos só do
+      # ambiente, como definido no application-prod.yml.
+      - key: SPRING_PROFILES_ACTIVE
+        value: prod
+      # Só o frontend publicado pode chamar a API pelo navegador.
+      - key: CORS_ALLOWED_ORIGINS
+        value: https://fintrack-web-rosy.vercel.app
+      # O Render gera um segredo forte e guarda no painel. Trocar
+      # este valor invalida os tokens já emitidos, o que é o
+      # comportamento esperado ao rotacionar o segredo.
+      - key: JWT_SECRET
+        generateValue: true
+      # Dados do banco no Neon. sync: false significa "preencher no
+      # painel na criação do serviço": são os pedaços da connection
+      # string que o Neon mostra ao criar o projeto.
+      - key: DB_HOST
+        sync: false
+      - key: DB_NAME
+        sync: false
+      - key: DB_USER
+        sync: false
+      - key: DB_PASSWORD
+        sync: false

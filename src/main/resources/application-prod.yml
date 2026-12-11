@@ -13,7 +13,10 @@ spring:
     # application.yml: host, banco, usuário e senha precisam vir do
     # ambiente. Se faltar alguma, a conexão falha na inicialização
     # e o erro aparece no log do deploy, não em produção silenciosa.
-    url: jdbc:postgresql://${DB_HOST}:${DB_PORT:5432}/${DB_NAME}
+    # sslmode=require porque o banco em produção (Neon) só aceita
+    # conexão criptografada. Se um dia o banco for outro, dá para
+    # ajustar pela variável DB_SSLMODE sem mexer no código.
+    url: jdbc:postgresql://${DB_HOST}:${DB_PORT:5432}/${DB_NAME}?sslmode=${DB_SSLMODE:require}
     username: ${DB_USER}
     password: ${DB_PASSWORD}
 
