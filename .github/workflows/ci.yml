@@ -54,6 +54,12 @@ jobs:
       # Nenhum segredo é necessário: os testes usam o perfil "test",
       # com valores descartáveis definidos no próprio repositório.
       - name: Rodar testes (unitários + integração)
+        env:
+          # O Testcontainers que vem com o Spring Boot 3.4.1 conversa
+          # com o Docker pela API 1.32, mas o Docker atual dos runners
+          # só aceita a partir da 1.40. Declarar a versão aqui faz o
+          # cliente usar uma API aceita, sem mexer em dependência.
+          DOCKER_API_VERSION: "1.44"
         # O chmod garante a permissão de execução do wrapper mesmo
         # que ela se perca em algum caminho de publicação da branch.
         run: |
