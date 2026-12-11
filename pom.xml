@@ -21,6 +21,9 @@
         <java.version>17</java.version>
         <mapstruct.version>1.6.3</mapstruct.version>
         <lombok.version>1.18.36</lombok.version>
+        <!-- Versão estável mais recente do JaCoCo conferida no Maven Central
+             na Fase 2 (o plano sugeria 0.8.12 e pedia para confirmar). -->
+        <jacoco.version>0.8.16</jacoco.version>
     </properties>
 
     <dependencies>
@@ -104,6 +107,26 @@
             <artifactId>spring-security-test</artifactId>
             <scope>test</scope>
         </dependency>
+
+        <!-- Testcontainers: sobe um PostgreSQL real em container Docker
+             durante os testes de integração (*IT), para a suíte não depender
+             de um banco instalado na máquina de quem roda. As versões são
+             gerenciadas pelo Spring Boot (testcontainers.version do parent). -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-testcontainers</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>postgresql</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <build>
@@ -145,6 +168,82 @@
                         </path>
                     </annotationProcessorPaths>
                 </configuration>
+            </plugin>
+
+            <!-- Failsafe: roda os testes de integração (classes *IT) nas
+                 fases integration-test/verify do Maven. Os unitários (*Test)
+                 continuam com o Surefire, no `mvn test`, sem Docker.
+                 Versão e goals vêm do parent do Spring Boot. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-failsafe-plugin</artifactId>
+            </plugin>
+
+            <!-- JaCoCo: mede cobertura de código. Um agente para os testes
+                 unitários (jacoco.exec) e outro para os de integração
+                 (jacoco-it.exec); no fim os dois arquivos são mesclados e
+                 geram um relatório único em target/site/jacoco.
+                 Sem bloco <check> por enquanto: o percentual mínimo só
+                 entra depois de medirmos a cobertura real (passo futuro). -->
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+                <version>${jacoco.version}</version>
+                <configuration>
+                    <!-- Fora do relatório: a classe main, os DTOs (só
+                         carregam dados), a config do Swagger e os mappers
+                         gerados pelo MapStruct — nenhum deles tem regra
+                         de negócio para testar. -->
+                    <excludes>
+                        <exclude>**/FintrackApplication.class</exclude>
+                        <exclude>**/dto/**</exclude>
+                        <exclude>**/config/OpenApiConfig.class</exclude>
+                        <exclude>**/*MapperImpl.class</exclude>
+                    </excludes>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>agent-unit</id>
+                        <goals>
+                            <goal>prepare-agent</goal>
+                        </goals>
+                    </execution>
+                    <execution>
+                        <id>agent-it</id>
+                        <goals>
+                            <goal>prepare-agent-integration</goal>
+                        </goals>
+                    </execution>
+                    <execution>
+                        <id>merge</id>
+                        <phase>post-integration-test</phase>
+                        <goals>
+                            <goal>merge</goal>
+                        </goals>
+                        <configuration>
+                            <fileSets>
+                                <fileSet>
+                                    <directory>${project.build.directory}</directory>
+                                    <includes>
+                                        <include>jacoco.exec</include>
+                                        <include>jacoco-it.exec</include>
+                                    </includes>
+                                </fileSet>
+                            </fileSets>
+                            <destFile>${project.build.directory}/jacoco-merged.exec</destFile>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>report</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>report</goal>
+                        </goals>
+                        <configuration>
+                            <dataFile>${project.build.directory}/jacoco-merged.exec</dataFile>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
         </plugins>
     </build>

@@ -1,0 +1,23 @@
+# Configuração usada SOMENTE pelos testes de integração (perfil "test").
+# Ela sobrescreve o application.yml principal apenas nos pontos abaixo;
+# o restante (Flyway, formato de data, CORS etc.) continua valendo.
+
+application:
+  security:
+    jwt:
+      # Segredo fixo e público, só para teste — NÃO é um segredo de verdade
+      # e nunca deve ser usado fora da suíte. Precisa ter 32+ caracteres
+      # porque o JwtService recusa segredos curtos ao subir (Fase 1).
+      secret: segredo-de-teste-fintrack-nao-usar-em-producao
+      expiration: 3600000
+
+spring:
+  jpa:
+    # Mesmo comportamento de produção: sem sessão aberta na view,
+    # para os testes pegarem LazyInitializationException se ela existir.
+    open-in-view: false
+    properties:
+      hibernate:
+        # Liga as estatísticas do Hibernate para os testes que contam
+        # quantas consultas SQL um endpoint executa (testes de N+1).
+        generate_statistics: true
