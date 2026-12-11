@@ -1,0 +1,30 @@
+# Perfil de desenvolvimento (Fase 5 do plano de evolução).
+#
+# Ativado com SPRING_PROFILES_ACTIVE=dev — é o que o docker-compose
+# usa ao subir a API localmente. Tudo aqui sobrescreve o
+# application.yml só nos pontos abaixo; o restante continua valendo.
+#
+# A ideia do perfil dev é enxergar o que a aplicação está fazendo:
+# SQL executado no log, documentação interativa aberta e log detalhado
+# do código do projeto. Nada disso vai para produção.
+
+spring:
+  jpa:
+    # Mostra no log cada SQL que o Hibernate executa. Útil para
+    # caçar N+1 e consulta lenta enquanto desenvolve; em produção
+    # isso só polui o log e pode vazar dado, por isso lá é false.
+    show-sql: true
+
+springdoc:
+  # Swagger ligado explicitamente: é a forma mais rápida de testar
+  # os endpoints na mão durante o desenvolvimento.
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
+
+logging:
+  level:
+    # DEBUG só no código do projeto. O restante (Spring, Hibernate)
+    # continua no nível padrão para o log não virar uma enxurrada.
+    com.projeto.fintrack: DEBUG

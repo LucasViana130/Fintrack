@@ -31,3 +31,9 @@ build/
 
 ### VS Code ###
 .vscode/
+
+### Variáveis de ambiente ###
+# O .env guarda segredos locais e nunca é commitado.
+# Quem vai para o repositório é só o .env.example, com valores
+# descartáveis de desenvolvimento.
+.env

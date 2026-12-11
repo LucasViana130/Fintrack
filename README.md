@@ -147,9 +147,7 @@ Cliente (Frontend / Postman)
 
 ### Pré-requisitos
 
-- Java 17+
-- Maven 3.8+
-- PostgreSQL 14+
+- Docker Desktop (ou Docker Engine + Compose) — é só isso para o caminho recomendado
 
 ### 1. Clone o repositório
 
@@ -158,43 +156,30 @@ git clone https://github.com/LucasViana130/Fintrack.git
 cd Fintrack
 ```
 
-### 2. Crie o banco de dados
-
-```sql
-CREATE DATABASE fintrack;
-```
-
-### 3. Configure as credenciais
-
-Edite `src/main/resources/application.yml`:
-
-```yaml
-spring:
-  datasource:
-    password: SUA_SENHA_POSTGRES
-
-application:
-  security:
-    jwt:
-      secret: SEU_JWT_SECRET_LONGO
-```
-
-> 💡 Para gerar um secret seguro: `openssl rand -base64 64`
-
-### 4. Rode a aplicação
+### 2. Configure as variáveis de ambiente
 
 ```bash
-mvn spring-boot:run
+cp .env.example .env
 ```
 
-O Flyway cria todas as tabelas automaticamente na primeira execução.
+Os valores do exemplo já funcionam para desenvolvimento local. O `.env` nunca é commitado; para gerar um `JWT_SECRET` próprio: `openssl rand -base64 48`.
 
-### 5. Acesse o Swagger
+### 3. Suba banco e API
 
+```bash
+docker compose up --build
 ```
-http://localhost:8080/swagger-ui.html
-```
 
+Isso levanta o PostgreSQL 16 e a API (perfil `dev`). O Flyway cria as tabelas e as categorias padrão na primeira execução. Para parar: `Ctrl+C` e depois `docker compose down` (os dados ficam no volume; `down -v` apaga tudo).
+
+### 4. Acesse
+
+- API: `http://localhost:8080`
+- Swagger UI: `http://localhost:8080/swagger-ui.html`
+
+O frontend roda separado, com `npm run dev`, no repositório [fintrack-web](https://github.com/LucasViana130/fintrack-web).
+
+> Sem Docker, também dá para rodar com Java 17 e um PostgreSQL local: defina as variáveis do `.env.example` no ambiente e rode `./mvnw spring-boot:run`. Em produção usa-se o perfil `prod` (`SPRING_PROFILES_ACTIVE=prod`), que desliga o Swagger e exige os segredos pelo ambiente.
 ---
 
 ## 🔐 Segurança

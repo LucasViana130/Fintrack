@@ -1,0 +1,82 @@
+# Sobe o backend inteiro com um comando (Fase 5 do plano de evolução):
+#
+#   cp .env.example .env
+#   docker compose up --build
+#
+# Isso levanta o PostgreSQL e a API. O frontend NÃO entra aqui de
+# propósito: em desenvolvimento ele roda com "npm run dev" no
+# repositório fintrack-web, que é o fluxo real de quem mexe na tela.
+#
+# As variáveis vêm do arquivo .env (que nunca é commitado). Os valores
+# depois de ":-" são padrões só de desenvolvimento, para o comando
+# funcionar mesmo sem .env; nada aqui é segredo de verdade.
+
+services:
+  # Banco de dados. A imagem é a mesma versão usada nos testes de
+  # integração (Testcontainers) e no CI de E2E: PostgreSQL 16.
+  db:
+    image: postgres:16-alpine
+    environment:
+      # Estes três valores criam o banco na primeira subida. Depois
+      # que o volume existe, mudar aqui não renomeia nada — para
+      # recomeçar do zero, "docker compose down -v" apaga o volume.
+      POSTGRES_DB: ${DB_NAME:-fintrack}
+      POSTGRES_USER: ${DB_USER:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
+    ports:
+      # Expõe o banco na máquina para conectar com DBeaver/psql.
+      # Se a porta 5432 já estiver ocupada, mude DB_PORT no .env.
+      - "${DB_PORT:-5432}:5432"
+    volumes:
+      # Volume nomeado: os dados sobrevivem a "docker compose down"
+      # e a rebuilds da API. Só somem com "down -v".
+      - fintrack-db-data:/var/lib/postgresql/data
+    healthcheck:
+      # "Container de pé" não é "banco aceitando conexão". O
+      # pg_isready pergunta ao próprio PostgreSQL se ele já aceita
+      # conexões, e é isso que o serviço da API espera abaixo.
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-postgres} -d ${DB_NAME:-fintrack}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+    # Em desenvolvimento, se o container cair, ele volta sozinho.
+    restart: unless-stopped
+
+  # A API, construída do Dockerfile deste repositório (o mesmo que o
+  # CI valida a cada push).
+  api:
+    build: .
+    depends_on:
+      db:
+        # Só inicia depois que o healthcheck do banco passar. Sem
+        # isso a API tentaria conectar num banco ainda subindo, o
+        # Flyway falharia e o container morreria na largada.
+        condition: service_healthy
+    environment:
+      # Dentro da rede do compose, o banco é alcançado pelo nome do
+      # serviço ("db"), não por localhost.
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME:-fintrack}
+      DB_USER: ${DB_USER:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-postgres}
+      # Sem valor padrão aqui de propósito: se o .env não tiver
+      # JWT_SECRET, o compose avisa e a API não sobe, em vez de
+      # assinar tokens com um segredo conhecido. O .env.example já
+      # traz um valor descartável para desenvolvimento.
+      JWT_SECRET: ${JWT_SECRET:?defina JWT_SECRET no arquivo .env}
+      JWT_EXPIRATION: ${JWT_EXPIRATION:-86400000}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173}
+      APP_TIMEZONE: ${APP_TIMEZONE:-America/Sao_Paulo}
+      # Localmente a API roda no perfil dev (Swagger aberto, SQL no
+      # log). Em deploy usa-se prod, fora do compose.
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
+    ports:
+      - "${API_PORT:-8080}:8080"
+    restart: unless-stopped
+
+volumes:
+  # Declarado aqui para o Docker gerenciar o ciclo de vida dele
+  # separado dos containers.
+  fintrack-db-data:

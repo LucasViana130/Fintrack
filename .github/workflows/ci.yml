@@ -103,3 +103,62 @@ jobs:
           tags: fintrack-api:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  # Smoke test do docker-compose (Fase 5): prova que o caminho que
+  # quem clona o repositório segue — copiar o .env.example e rodar
+  # "docker compose up" — realmente sobe banco e API respondendo.
+  # Sem este job, o compose só seria testado na máquina de alguém.
+  compose-smoke:
+    name: Smoke test do docker-compose
+    runs-on: ubuntu-latest
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@v7
+
+      # Usa o próprio .env.example como .env: os valores dele são
+      # descartáveis de desenvolvimento, e assim o job também prova
+      # que o exemplo está completo (se faltar uma variável
+      # obrigatória, o compose reclama aqui).
+      - name: Preparar .env a partir do exemplo
+        run: cp .env.example .env
+
+      # "config" valida a sintaxe e resolve as variáveis sem subir
+      # nada: erro de digitação no compose aparece neste passo, com
+      # mensagem clara, em vez de virar falha misteriosa na subida.
+      - name: Validar o docker-compose
+        run: docker compose config --quiet
+
+      - name: Subir banco e API
+        run: docker compose up -d --build
+
+      # Espera ativa: consulta a API a cada 2s, por até ~2 minutos.
+      # O sinal de "subiu" é duplo: /api-docs responde 200 (perfil
+      # dev, Swagger ligado) e uma rota protegida sem token responde
+      # 401 (a segurança está de pé, não é uma página de erro qualquer).
+      - name: Esperar a API responder
+        run: |
+          for tentativa in $(seq 1 60); do
+            docs=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8080/api-docs || true)
+            protegida=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8080/api/accounts || true)
+            if [ "$docs" = "200" ] && [ "$protegida" = "401" ]; then
+              echo "API de pé: /api-docs=$docs, /api/accounts sem token=$protegida"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "A API não respondeu como esperado em ~2 minutos."
+          exit 1
+
+      # Se algo falhar, o log da API é a primeira coisa a olhar:
+      # é lá que aparece erro de conexão com o banco, migration
+      # quebrada ou variável faltando.
+      - name: Mostrar logs em caso de falha
+        if: failure()
+        run: docker compose logs api db
+
+      # Derruba tudo sempre, inclusive o volume: o runner é
+      # descartável, mas deixar a limpeza explícita evita que um
+      # passo futuro herde banco sujo desta execução.
+      - name: Derrubar a stack
+        if: always()
+        run: docker compose down -v

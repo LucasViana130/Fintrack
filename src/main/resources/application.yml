@@ -1,17 +1,44 @@
+# Configuração comum a todos os ambientes (Fase 5 do plano de evolução).
+#
+# Como os perfis funcionam aqui:
+# - Este arquivo guarda só o que vale sempre. O que muda por ambiente
+#   fica em application-dev.yml (desenvolvimento) e
+#   application-prod.yml (produção), ativados com a variável
+#   SPRING_PROFILES_ACTIVE=dev ou =prod.
+# - Sem nenhum perfil ativo, vale só este arquivo — é o comportamento
+#   que o projeto sempre teve, e é assim que o CI de E2E sobe a API.
+#   Não definimos um perfil padrão de propósito: se um deploy esquecer
+#   de declarar o perfil, ele não cai silenciosamente nas configurações
+#   de desenvolvimento (SQL no log, Swagger aberto etc.).
+# - Os testes de integração usam o perfil "test"
+#   (src/test/resources/application-test.yml), que sobrescreve pontos
+#   específicos sem tocar nestes arquivos.
+#
+# Segredos nunca ficam escritos aqui: tudo que é sensível vem de
+# variável de ambiente. Veja o .env.example na raiz do repositório.
+
 spring:
   application:
     name: fintrack-api
 
   datasource:
+    # Os valores depois dos dois-pontos são padrões só para rodar
+    # localmente sem configurar nada. Em produção o perfil "prod"
+    # remove esses padrões e exige as variáveis de verdade.
     url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:fintrack}
     username: ${DB_USER:postgres}
     password: ${DB_PASSWORD:postgres}
     driver-class-name: org.postgresql.Driver
 
   jpa:
+    # Sem sessão do Hibernate aberta durante a renderização da
+    # resposta: quem precisa de dados busca explicitamente no service.
     open-in-view: false
     hibernate:
+      # "validate" confere se as entidades batem com o schema que o
+      # Flyway criou, mas nunca altera o banco por conta própria.
       ddl-auto: validate
+    # SQL no log é coisa do perfil dev; aqui fica desligado.
     show-sql: false
     properties:
       hibernate:
@@ -29,11 +56,17 @@ spring:
 server:
   port: ${PORT:8080}
   error:
+    # Nunca vazar mensagem interna, detalhes de validação ou stack
+    # trace para quem chama a API; o tratamento de erros da aplicação
+    # monta as respostas de erro no formato combinado com o frontend.
     include-message: never
     include-binding-errors: never
     include-stacktrace: never
 
 springdoc:
+  # Caminhos da documentação interativa. Quem liga/desliga o Swagger
+  # é o perfil: dev mantém ligado, prod desliga (ver os arquivos
+  # application-dev.yml e application-prod.yml).
   swagger-ui:
     path: /swagger-ui.html
     tags-sorter: alpha
@@ -44,8 +77,13 @@ springdoc:
 application:
   timezone: ${APP_TIMEZONE:America/Sao_Paulo}
   cors:
+    # Origens que podem chamar a API pelo navegador, separadas por
+    # vírgula. O padrão cobre o frontend local (Vite) e o deploy.
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,https://fintrack-web-rosy.vercel.app}
   security:
     jwt:
+      # Sem valor padrão de propósito: sem JWT_SECRET no ambiente a
+      # aplicação não sobe (e segredo com menos de 32 caracteres é
+      # recusado na inicialização). Nunca escreva um segredo real aqui.
       secret: ${JWT_SECRET}
       expiration: ${JWT_EXPIRATION:86400000}
