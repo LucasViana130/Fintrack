@@ -54,17 +54,17 @@ jobs:
       # Nenhum segredo é necessário: os testes usam o perfil "test",
       # com valores descartáveis definidos no próprio repositório.
       - name: Rodar testes (unitários + integração)
-        env:
-          # O Testcontainers que vem com o Spring Boot 3.4.1 conversa
-          # com o Docker pela API 1.32, mas o Docker atual dos runners
-          # só aceita a partir da 1.40. Declarar a versão aqui faz o
-          # cliente usar uma API aceita, sem mexer em dependência.
-          DOCKER_API_VERSION: "1.44"
         # O chmod garante a permissão de execução do wrapper mesmo
         # que ela se perca em algum caminho de publicação da branch.
+        # O -Dapi.version existe porque o Testcontainers que vem com
+        # o Spring Boot 3.4.1 conversa com o Docker pela API 1.32,
+        # mas o Docker atual dos runners só aceita a partir da 1.40;
+        # a propriedade faz o cliente usar uma API aceita, sem mexer
+        # em dependência. (A variável DOCKER_API_VERSION sozinha não
+        # foi respeitada por esta versão do cliente.)
         run: |
           chmod +x mvnw
-          ./mvnw -B verify
+          ./mvnw -B verify -Dapi.version=1.44
 
       # O relatório de cobertura fica disponível para download na
       # página da execução, mesmo quando um teste falha: é justamente
