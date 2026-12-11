@@ -65,6 +65,10 @@ public class CategoryService {
         Category category = categoryRepository.findByIdAndUserId(id, user.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("Categoria", id));
 
+        if (request.type() != null && request.type() != category.getType()) {
+            throw new BusinessException("O tipo não pode ser alterado após a criação.");
+        }
+
         boolean nameChanged = !category.getName().equalsIgnoreCase(request.name());
         if (nameChanged && categoryRepository.existsByNameAndUserId(request.name(), user.getId())) {
             throw new BusinessException("Você já possui uma categoria com este nome.");

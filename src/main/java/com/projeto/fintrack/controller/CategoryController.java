@@ -42,7 +42,7 @@ public class CategoryController {
     }
 
     @PutMapping("/{id}")
-    @Operation(summary = "Atualizar categoria personalizada")
+    @Operation(summary = "Atualizar categoria personalizada", description = "O tipo da categoria não pode ser alterado após a criação; enviar um tipo diferente retorna 400.")
     public CategoryResponse update(@PathVariable Long id, @Valid @RequestBody CategoryRequest request) {
         return categoryService.update(id, request);
     }

@@ -60,7 +60,7 @@ public class TransactionService {
         PageRequest pageable = PageRequest.of(
                 filter.pageNumber(),
                 filter.pageSize(),
-                Sort.by(Sort.Direction.DESC, "date", "createdAt")
+                Sort.by(Sort.Direction.DESC, "date", "createdAt", "id")
         );
 
         return transactionRepository.findAll(

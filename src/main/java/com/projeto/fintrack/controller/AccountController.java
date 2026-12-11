@@ -42,7 +42,7 @@ public class AccountController {
     }
 
     @PutMapping("/{id}")
-    @Operation(summary = "Atualizar conta")
+    @Operation(summary = "Atualizar conta", description = "O tipo da conta não pode ser alterado após a criação; enviar um tipo diferente retorna 400.")
     public AccountResponse update(@PathVariable Long id, @Valid @RequestBody AccountRequest request) {
         return accountService.update(id, request);
     }

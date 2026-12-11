@@ -9,13 +9,13 @@ spring:
     driver-class-name: org.postgresql.Driver
 
   jpa:
+    open-in-view: false
     hibernate:
       ddl-auto: validate
     show-sql: false
     properties:
       hibernate:
         format_sql: true
-        dialect: org.hibernate.dialect.PostgreSQLDialect
 
   flyway:
     enabled: true
@@ -29,8 +29,9 @@ spring:
 server:
   port: ${PORT:8080}
   error:
-    include-message: always
-    include-binding-errors: always
+    include-message: never
+    include-binding-errors: never
+    include-stacktrace: never
 
 springdoc:
   swagger-ui:
@@ -41,6 +42,9 @@ springdoc:
     path: /api-docs
 
 application:
+  timezone: ${APP_TIMEZONE:America/Sao_Paulo}
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,https://fintrack-web-rosy.vercel.app}
   security:
     jwt:
       secret: ${JWT_SECRET}

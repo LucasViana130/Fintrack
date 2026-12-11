@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.math.BigDecimal;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -25,6 +26,15 @@ public interface AccountRepository extends JpaRepository<Account, Long> {
             WHERE t.account.id = :accountId
             """)
     BigDecimal calculateBalance(@Param("accountId") Long accountId);
+
+    @Query("""
+            SELECT t.account.id,
+                   COALESCE(SUM(CASE WHEN t.type = 'INCOME' THEN t.amount ELSE -t.amount END), 0)
+            FROM Transaction t
+            WHERE t.account.id IN :accountIds
+            GROUP BY t.account.id
+            """)
+    List<Object[]> calculateBalances(@Param("accountIds") Collection<Long> accountIds);
 
     @Query("""
             SELECT COUNT(t) > 0

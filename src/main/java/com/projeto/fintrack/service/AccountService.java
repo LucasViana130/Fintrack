@@ -14,6 +14,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -48,12 +50,21 @@ public class AccountService {
     public List<AccountResponse> listAll() {
         User user = userService.getAuthenticatedUser();
 
-        return accountRepository.findByUserIdAndActiveTrue(user.getId())
+        List<Account> accounts = accountRepository.findByUserIdAndActiveTrue(user.getId());
+        if (accounts.isEmpty()) {
+            return List.of();
+        }
+
+        Map<Long, BigDecimal> balances = accountRepository
+                .calculateBalances(accounts.stream().map(Account::getId).toList())
                 .stream()
-                .map(account -> {
-                    BigDecimal balance = accountRepository.calculateBalance(account.getId());
-                    return accountMapper.toResponseWithBalance(account, balance);
-                })
+                .collect(Collectors.toMap(
+                        row -> (Long) row[0],
+                        row -> (BigDecimal) row[1]));
+
+        return accounts.stream()
+                .map(account -> accountMapper.toResponseWithBalance(
+                        account, balances.getOrDefault(account.getId(), BigDecimal.ZERO)))
                 .toList();
     }
 
@@ -69,6 +80,10 @@ public class AccountService {
     public AccountResponse update(Long id, AccountRequest request) {
         User user = userService.getAuthenticatedUser();
         Account account = getAccountOfUser(id, user.getId());
+
+        if (request.type() != null && request.type() != account.getType()) {
+            throw new BusinessException("O tipo não pode ser alterado após a criação.");
+        }
 
         boolean nameChanged = !account.getName().equalsIgnoreCase(request.name());
         if (nameChanged && accountRepository.existsByNameAndUserIdAndActiveTrue(request.name(), user.getId())) {

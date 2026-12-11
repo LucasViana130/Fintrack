@@ -2,6 +2,10 @@ package com.projeto.fintrack.repository;
 
 import com.projeto.fintrack.domain.entity.Transaction;
 import com.projeto.fintrack.domain.enums.TransactionType;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
@@ -17,18 +21,22 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long>,
 
     Optional<Transaction> findByIdAndUserId(Long id, Long userId);
 
+    @Override
+    @EntityGraph(attributePaths = {"account", "category"})
+    Page<Transaction> findAll(Specification<Transaction> spec, Pageable pageable);
+
     @Query("""
             SELECT COALESCE(SUM(t.amount), 0) FROM Transaction t
             WHERE t.user.id = :userId
             AND t.type = :type
-            AND EXTRACT(YEAR FROM t.date) = :year
-            AND EXTRACT(MONTH FROM t.date) = :month
+            AND t.date >= :start
+            AND t.date < :endExclusive
             """)
-    BigDecimal sumByUserAndTypeAndYearAndMonth(
+    BigDecimal sumByUserAndTypeAndPeriod(
             @Param("userId") Long userId,
             @Param("type") TransactionType type,
-            @Param("year") int year,
-            @Param("month") int month
+            @Param("start") LocalDate start,
+            @Param("endExclusive") LocalDate endExclusive
     );
 
     @Query("""
