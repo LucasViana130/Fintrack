@@ -1,0 +1,36 @@
+# Dependabot do backend (Fase 4 do plano de evolução).
+#
+# O Dependabot abre pull requests propondo atualizar dependências
+# desatualizadas. Ele só faz sentido agora que existe CI: cada PR de
+# atualização roda a suíte de testes automaticamente, então dá para
+# avaliar a atualização pelo resultado, e não no escuro.
+#
+# Configuração pensada para não virar ruído: uma vez por semana,
+# atualizações agrupadas num PR só por ecossistema e no máximo 5 PRs
+# abertos ao mesmo tempo.
+
+version: 2
+updates:
+  # Dependências Java declaradas no pom.xml (Spring Boot, etc.).
+  - package-ecosystem: maven
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      dependencias-maven:
+        patterns: ["*"]
+    commit-message:
+      prefix: "build(deps)"
+
+  # Versões das actions usadas nos workflows deste repositório.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      dependencias-actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "ci(deps)"

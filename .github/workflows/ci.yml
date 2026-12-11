@@ -1,0 +1,99 @@
+# CI do backend (Fase 4 do plano de evolução).
+#
+# Por que este workflow existe: até aqui os testes só rodavam na máquina
+# de quem desenvolve. Com o CI, toda alteração enviada ao GitHub passa
+# pela mesma verificação — compilar, rodar os testes unitários e os de
+# integração com banco real (Testcontainers) e garantir que a imagem
+# Docker continua construindo. Se algo quebrar, a gente descobre no
+# push/pull request, e não depois do merge.
+
+name: CI backend
+
+# Roda em push para as branches de trabalho e em pull requests.
+# A lista evita rodar duas vezes para o mesmo commit quando uma branch
+# com pull request aberto recebe push (o evento pull_request já cobre).
+on:
+  push:
+    branches: [main, "fix/**", "feat/**", "test/**", "ci/**", "chore/**"]
+  pull_request:
+
+# Permissão mínima: o workflow só lê o código. Nada de escrever no
+# repositório, comentar em PR ou publicar pacote a partir daqui.
+permissions:
+  contents: read
+
+# Se chegarem vários pushes seguidos na mesma branch, cancela a
+# execução anterior e mantém só a mais recente: economiza minutos de
+# CI e o resultado que importa é sempre o do último commit.
+concurrency:
+  group: ci-backend-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  testes:
+    name: Testes unitários e de integração
+    runs-on: ubuntu-latest
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@v7
+
+      # Java 17 é a versão do projeto (pom.xml). O cache guarda as
+      # dependências do Maven entre execuções para não baixar tudo de
+      # novo a cada push.
+      - name: Preparar Java 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+
+      # "verify" roda o ciclo completo: testes unitários (Surefire),
+      # testes de integração com PostgreSQL real via Testcontainers
+      # (Failsafe) — o runner do GitHub tem Docker, então o container
+      # do banco sobe sozinho — e o relatório de cobertura do JaCoCo.
+      # Nenhum segredo é necessário: os testes usam o perfil "test",
+      # com valores descartáveis definidos no próprio repositório.
+      - name: Rodar testes (unitários + integração)
+        # O chmod garante a permissão de execução do wrapper mesmo
+        # que ela se perca em algum caminho de publicação da branch.
+        run: |
+          chmod +x mvnw
+          ./mvnw -B verify
+
+      # O relatório de cobertura fica disponível para download na
+      # página da execução, mesmo quando um teste falha: é justamente
+      # na falha que a gente quer inspecionar o que aconteceu.
+      - name: Guardar relatório de cobertura
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: relatorio-cobertura-jacoco
+          path: target/site/jacoco
+          if-no-files-found: ignore
+          retention-days: 14
+
+  docker:
+    name: Build da imagem Docker
+    runs-on: ubuntu-latest
+    # Job separado do de testes: se a imagem quebrar, o erro aparece
+    # isolado, sem esconder o resultado dos testes (e vice-versa).
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@v7
+
+      - name: Preparar Buildx
+        uses: docker/setup-buildx-action@v4
+
+      # Só constrói a imagem para provar que o Dockerfile continua
+      # válido. Não publica em registry nenhum (push: false) e não
+      # precisa de login: publicar imagem é decisão de deploy, que
+      # fica para uma fase futura. O cache de camadas reaproveita o
+      # que não mudou entre execuções.
+      - name: Construir imagem (sem publicar)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: false
+          tags: fintrack-api:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
