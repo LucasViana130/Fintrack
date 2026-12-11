@@ -1,4 +1,4 @@
-# CI do backend (Fase 4 do plano de evolução).
+# CI do backend.
 #
 # Por que este workflow existe: até aqui os testes só rodavam na máquina
 # de quem desenvolve. Com o CI, toda alteração enviada ao GitHub passa

@@ -1,4 +1,4 @@
-# Sobe o backend inteiro com um comando (Fase 5 do plano de evolução):
+# Sobe o backend inteiro com um comando:
 #
 #   cp .env.example .env
 #   docker compose up --build

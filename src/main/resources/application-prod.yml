@@ -1,4 +1,4 @@
-# Perfil de produção (Fase 5 do plano de evolução).
+# Perfil de produção.
 #
 # Ativado com SPRING_PROFILES_ACTIVE=prod no ambiente de deploy.
 # Tudo aqui sobrescreve o application.yml só nos pontos abaixo.

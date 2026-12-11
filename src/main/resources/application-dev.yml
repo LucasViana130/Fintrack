@@ -1,4 +1,4 @@
-# Perfil de desenvolvimento (Fase 5 do plano de evolução).
+# Perfil de desenvolvimento.
 #
 # Ativado com SPRING_PROFILES_ACTIVE=dev — é o que o docker-compose
 # usa ao subir a API localmente. Tudo aqui sobrescreve o

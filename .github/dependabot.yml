@@ -1,4 +1,4 @@
-# Dependabot do backend (Fase 4 do plano de evolução).
+# Dependabot do backend.
 #
 # O Dependabot abre pull requests propondo atualizar dependências
 # desatualizadas. Ele só faz sentido agora que existe CI: cada PR de

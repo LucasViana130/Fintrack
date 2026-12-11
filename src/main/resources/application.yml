@@ -1,4 +1,4 @@
-# Configuração comum a todos os ambientes (Fase 5 do plano de evolução).
+# Configuração comum a todos os ambientes.
 #
 # Como os perfis funcionam aqui:
 # - Este arquivo guarda só o que vale sempre. O que muda por ambiente
