@@ -20,6 +20,15 @@ updates:
     groups:
       dependencias-maven:
         patterns: ["*"]
+        # Só minor e patch no grupo automático. Atualização major
+        # costuma trazer mudança incompatível e entra uma por vez,
+        # em PR separado, com calma e teste.
+        update-types: ["minor", "patch"]
+    # Major fica fora do automático: quando for hora de subir uma
+    # versão grande, fazemos manualmente, uma de cada vez.
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     commit-message:
       prefix: "build(deps)"
 
@@ -32,5 +41,14 @@ updates:
     groups:
       dependencias-actions:
         patterns: ["*"]
+        # Só minor e patch no grupo automático. Atualização major
+        # costuma trazer mudança incompatível e entra uma por vez,
+        # em PR separado, com calma e teste.
+        update-types: ["minor", "patch"]
+    # Major fica fora do automático: quando for hora de subir uma
+    # versão grande, fazemos manualmente, uma de cada vez.
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     commit-message:
       prefix: "ci(deps)"
