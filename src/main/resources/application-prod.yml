@@ -42,6 +42,22 @@ application:
       # recusa subir. Nunca escreva um segredo real neste arquivo.
       secret: ${JWT_SECRET}
 
+management:
+  endpoints:
+    web:
+      exposure:
+        # Reafirmado de propósito, mesmo já estando no arquivo comum:
+        # se um dia alguém afrouxar a exposição lá para depurar, a
+        # produção continua expondo só health e info.
+        include: health,info
+  endpoint:
+    health:
+      # Defesa em profundidade: o arquivo comum já diz "never", mas
+      # repetir aqui garante que nenhum ajuste futuro no comum ou no
+      # dev faça o health de produção vazar componentes internos
+      # (versão do banco, espaço em disco etc.) para a internet.
+      show-details: never
+
 logging:
   level:
     # Só o essencial em produção. DEBUG é coisa do perfil dev.

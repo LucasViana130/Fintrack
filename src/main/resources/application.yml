@@ -63,6 +63,56 @@ server:
     include-binding-errors: never
     include-stacktrace: never
 
+management:
+  endpoints:
+    web:
+      exposure:
+        # Só health e info ficam acessíveis pela web. Os outros
+        # endpoints do Actuator (env, beans, metrics, heapdump...)
+        # expõem detalhes internos da aplicação e não têm por que
+        # estar abertos numa API pública — nem atrás de autenticação,
+        # porque qualquer usuário cadastrado poderia chamá-los.
+        include: health,info
+  endpoint:
+    health:
+      # A resposta pública é só o status geral (UP/DOWN), sem a
+      # lista de componentes nem detalhes como a versão do banco.
+      # O perfil dev relaxa isso para ajudar a depurar localmente;
+      # em produção nunca mostra (ver application-prod.yml).
+      show-details: never
+      probes:
+        # Habilita /actuator/health/liveness (o processo está vivo?)
+        # e /actuator/health/readiness (pronto para receber tráfego,
+        # incluindo a conexão com o banco?). Fora de um orquestrador
+        # como o Kubernetes esses grupos não ligam sozinhos, por isso
+        # a declaração explícita. É o readiness que interessa para
+        # health check de deploy: ele só fica UP com o banco de pé,
+        # porque o grupo readiness abaixo inclui o indicador "db".
+        enabled: true
+      group:
+        readiness:
+          # Por padrão o readiness só olha o estado interno da
+          # aplicação. Incluir o "db" faz o endpoint responder DOWN
+          # se o banco cair, que é exatamente o que um health check
+          # de deploy precisa saber. O liveness fica como está: se o
+          # banco cair, reiniciar o processo não resolve nada.
+          include: readinessState,db
+    info:
+      # /actuator/info responde com os dados de info.app abaixo.
+      # Sem isso, o endpoint existe mas devolve um objeto vazio.
+      enabled: true
+  info:
+    env:
+      # Permite publicar propriedades info.* no /actuator/info.
+      # Só entram nome e descrição da aplicação — nada de variável
+      # de ambiente, versão de biblioteca ou segredo.
+      enabled: true
+
+info:
+  app:
+    name: FinTrack API
+    description: API de controle financeiro pessoal
+
 springdoc:
   # Caminhos da documentação interativa. Quem liga/desliga o Swagger
   # é o perfil: dev mantém ligado, prod desliga (ver os arquivos

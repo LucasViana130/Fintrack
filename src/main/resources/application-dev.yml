@@ -23,6 +23,16 @@ springdoc:
   swagger-ui:
     enabled: true
 
+management:
+  endpoint:
+    health:
+      # Em desenvolvimento, mostrar os componentes do health (banco,
+      # disco etc.) ajuda a descobrir por que algo está DOWN sem
+      # precisar caçar no log. Isso só vale neste perfil: o comum já
+      # é "never" e o prod reafirma "never", então detalhe interno
+      # nunca aparece para quem chama a API em produção.
+      show-details: always
+
 logging:
   level:
     # DEBUG só no código do projeto. O restante (Spring, Hibernate)

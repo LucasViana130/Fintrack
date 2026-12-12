@@ -182,6 +182,26 @@ O frontend roda separado, com `npm run dev`, no repositório [fintrack-web](http
 > Sem Docker, também dá para rodar com Java 17 e um PostgreSQL local: defina as variáveis do `.env.example` no ambiente e rode `./mvnw spring-boot:run`. Em produção usa-se o perfil `prod` (`SPRING_PROFILES_ACTIVE=prod`), que desliga o Swagger e exige os segredos pelo ambiente.
 ---
 
+## ❤️ Saúde da API
+
+Endpoints operacionais públicos (sem autenticação), via Spring Boot Actuator. Só estes dois são expostos — os demais endpoints do Actuator ficam desligados:
+
+| Endpoint | O que responde |
+|----------|----------------|
+| `GET /actuator/health` | Status geral da API e do banco: `{"status":"UP"}` |
+| `GET /actuator/health/liveness` | O processo está vivo |
+| `GET /actuator/health/readiness` | Pronto para receber tráfego (inclui a conexão com o banco) |
+| `GET /actuator/info` | Nome e descrição da aplicação |
+
+```bash
+curl http://localhost:8080/actuator/health
+# {"status":"UP"}
+```
+
+Em produção a resposta é só o status, sem detalhes internos. No perfil `dev`, o health mostra os componentes (banco, disco etc.) para ajudar a depurar.
+
+---
+
 ## 🔐 Segurança
 
 - **Autenticação JWT stateless** — token com expiração de 24h assinado com HMAC256

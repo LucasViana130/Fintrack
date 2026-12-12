@@ -51,6 +51,16 @@
             <artifactId>spring-boot-starter-validation</artifactId>
         </dependency>
 
+        <!-- Actuator: endpoints operacionais (/actuator/health e
+             /actuator/info) para saber se a API e o banco estão de pé
+             sem precisar autenticar. Só esses dois são expostos; a
+             configuração fica no application.yml. Versão gerenciada
+             pelo parent do Spring Boot. -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+
         <!-- PostgreSQL -->
         <dependency>
             <groupId>org.postgresql</groupId>

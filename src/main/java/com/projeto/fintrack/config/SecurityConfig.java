@@ -40,6 +40,16 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login").permitAll()
                         .requestMatchers("/swagger-ui/**", "/api-docs/**", "/swagger-ui.html").permitAll()
+                        // Health check e info são públicos de propósito:
+                        // quem monitora o deploy (Render, um uptime
+                        // checker, a própria pessoa no navegador) não
+                        // tem token. A resposta não vaza detalhe interno
+                        // porque o show-details fica desligado fora do
+                        // perfil dev. Qualquer outro /actuator/** cai no
+                        // anyRequest().authenticated() abaixo — e nem
+                        // está exposto, ver application.yml.
+                        .requestMatchers(HttpMethod.GET,
+                                "/actuator/health", "/actuator/health/**", "/actuator/info").permitAll()
                         .anyRequest().authenticated()
                 )
                 .exceptionHandling(e -> e
