@@ -10,6 +10,15 @@ application:
       # porque o JwtService recusa segredos curtos ao subir (Fase 1).
       secret: segredo-de-teste-fintrack-nao-usar-em-producao
       expiration: 3600000
+    rate-limit:
+      # Limites altíssimos nos testes de integração: eles fazem muitos
+      # logins/cadastros do mesmo IP em segundos e não estão testando
+      # o rate limit (que tem testes unitários próprios, com relógio
+      # controlado). Sem isto, um IT futuro que autentique em massa
+      # quebraria com 429 sem relação com o que ele testa.
+      login-max-attempts: 100000
+      register-max-attempts: 100000
+      window-minutes: 5
 
 spring:
   jpa:

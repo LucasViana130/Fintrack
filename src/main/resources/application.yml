@@ -148,3 +148,16 @@ application:
       # recusado na inicialização). Nunca escreva um segredo real aqui.
       secret: ${JWT_SECRET}
       expiration: ${JWT_EXPIRATION:86400000}
+    rate-limit:
+      # Teto de tentativas de login/cadastro por IP dentro da janela,
+      # contando sucesso e falha (ver AuthRateLimitFilter). Os padrões
+      # são generosos de propósito: a suíte E2E cria dezenas de
+      # usuários do mesmo IP em menos de um minuto contra esta mesma
+      # configuração, e um limite apertado quebraria o CI sem proteger
+      # mais — força bruta de verdade faz milhares de tentativas, e
+      # 40 a cada 5 minutos já a torna inviável. Para apertar em
+      # produção, basta definir as variáveis no ambiente, sem deploy
+      # de código novo.
+      login-max-attempts: ${AUTH_RATE_LIMIT_LOGIN_MAX:40}
+      register-max-attempts: ${AUTH_RATE_LIMIT_REGISTER_MAX:30}
+      window-minutes: ${AUTH_RATE_LIMIT_WINDOW_MINUTES:5}

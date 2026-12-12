@@ -213,6 +213,7 @@ Toda requisição ganha um ID de correlação: ele volta no cabeçalho `X-Reques
 - **Isolamento de dados** — cada usuário acessa apenas seus próprios recursos
 - **404 para recursos alheios** — nunca confirmamos a existência de dados de outros usuários (segurança OWASP)
 - **CORS configurado** — apenas origens autorizadas podem consumir a API
+- **Rate limit na autenticação** — login e cadastro têm teto de tentativas por IP (padrão: 40 logins e 30 cadastros a cada 5 minutos, contando sucesso e falha); acima disso a API responde `429` com `Retry-After`, sem nem conferir a senha. Ajustável pelas variáveis `AUTH_RATE_LIMIT_LOGIN_MAX`, `AUTH_RATE_LIMIT_REGISTER_MAX` e `AUTH_RATE_LIMIT_WINDOW_MINUTES`
 
 ---
 
