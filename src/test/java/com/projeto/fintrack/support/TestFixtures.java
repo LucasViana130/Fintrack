@@ -3,12 +3,14 @@ package com.projeto.fintrack.support;
 import com.projeto.fintrack.domain.entity.Account;
 import com.projeto.fintrack.domain.entity.Category;
 import com.projeto.fintrack.domain.entity.Transaction;
+import com.projeto.fintrack.domain.entity.Transfer;
 import com.projeto.fintrack.domain.entity.User;
 import com.projeto.fintrack.domain.enums.AccountType;
 import com.projeto.fintrack.domain.enums.TransactionType;
 import com.projeto.fintrack.dto.request.AccountRequest;
 import com.projeto.fintrack.dto.request.CategoryRequest;
 import com.projeto.fintrack.dto.request.TransactionRequest;
+import com.projeto.fintrack.dto.request.TransferRequest;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -114,6 +116,24 @@ public final class TestFixtures {
                 .description("Mercado")
                 .date(DEFAULT_DATE)
                 .build();
+    }
+
+    /** Transferência válida entre as duas contas dadas. */
+    public static Transfer transfer(User user, Account from, Account to) {
+        return Transfer.builder()
+                .user(user)
+                .fromAccount(from)
+                .toAccount(to)
+                .amount(new BigDecimal("200.00"))
+                .description("Reserva do mês")
+                .date(DEFAULT_DATE)
+                .build();
+    }
+
+    /** Requisição válida para transferir entre as contas dadas. */
+    public static TransferRequest transferRequest(Long fromAccountId, Long toAccountId) {
+        return new TransferRequest(fromAccountId, toAccountId,
+                new BigDecimal("200.00"), "Reserva do mês", DEFAULT_DATE);
     }
 
     /** Requisição válida para criar uma conta. */

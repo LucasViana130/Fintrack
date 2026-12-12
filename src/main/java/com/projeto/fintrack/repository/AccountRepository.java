@@ -20,19 +20,32 @@ public interface AccountRepository extends JpaRepository<Account, Long> {
 
     boolean existsByIdAndUserId(Long id, Long userId);
 
+    // Saldo = receitas - despesas + transferências recebidas
+    // - transferências enviadas. As subconsultas correlacionadas
+    // resolvem tudo numa ida ao banco só, sem N+1, e conta sem
+    // nenhum lançamento aparece com zero em vez de sumir do resultado.
     @Query("""
-            SELECT COALESCE(SUM(CASE WHEN t.type = 'INCOME' THEN t.amount ELSE -t.amount END), 0)
-            FROM Transaction t
-            WHERE t.account.id = :accountId
+            SELECT COALESCE((SELECT SUM(CASE WHEN t.type = 'INCOME' THEN t.amount ELSE -t.amount END)
+                             FROM Transaction t WHERE t.account.id = a.id), 0)
+                 + COALESCE((SELECT SUM(tr.amount) FROM Transfer tr
+                             WHERE tr.toAccount.id = a.id), 0)
+                 - COALESCE((SELECT SUM(tr.amount) FROM Transfer tr
+                             WHERE tr.fromAccount.id = a.id), 0)
+            FROM Account a
+            WHERE a.id = :accountId
             """)
     BigDecimal calculateBalance(@Param("accountId") Long accountId);
 
     @Query("""
-            SELECT t.account.id,
-                   COALESCE(SUM(CASE WHEN t.type = 'INCOME' THEN t.amount ELSE -t.amount END), 0)
-            FROM Transaction t
-            WHERE t.account.id IN :accountIds
-            GROUP BY t.account.id
+            SELECT a.id,
+                   COALESCE((SELECT SUM(CASE WHEN t.type = 'INCOME' THEN t.amount ELSE -t.amount END)
+                             FROM Transaction t WHERE t.account.id = a.id), 0)
+                 + COALESCE((SELECT SUM(tr.amount) FROM Transfer tr
+                             WHERE tr.toAccount.id = a.id), 0)
+                 - COALESCE((SELECT SUM(tr.amount) FROM Transfer tr
+                             WHERE tr.fromAccount.id = a.id), 0)
+            FROM Account a
+            WHERE a.id IN :accountIds
             """)
     List<Object[]> calculateBalances(@Param("accountIds") Collection<Long> accountIds);
 
