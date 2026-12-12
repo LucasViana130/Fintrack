@@ -1,5 +1,6 @@
 package com.projeto.fintrack.controller;
 
+import com.projeto.fintrack.dto.request.InstallmentRequest;
 import com.projeto.fintrack.dto.request.TransactionFilterRequest;
 import com.projeto.fintrack.dto.request.TransactionRequest;
 import com.projeto.fintrack.dto.response.TransactionResponse;
@@ -12,6 +13,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/transactions")
@@ -53,5 +56,22 @@ public class TransactionController {
     @Operation(summary = "Deletar transação")
     public void delete(@PathVariable Long id) {
         transactionService.delete(id);
+    }
+
+    @PostMapping("/installments")
+    @ResponseStatus(HttpStatus.CREATED)
+    @Operation(summary = "Registrar compra parcelada",
+            description = "Cria todas as parcelas de uma vez, mês a mês a partir da primeira data. "
+                    + "Parcelas futuras já contam no saldo da conta, como limite de cartão.")
+    public List<TransactionResponse> createInstallments(@Valid @RequestBody InstallmentRequest request) {
+        return transactionService.createInstallments(request);
+    }
+
+    @DeleteMapping("/installments/{groupId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Deletar parcelamento inteiro",
+            description = "Apaga todas as parcelas do grupo. Para apagar uma parcela só, use DELETE /api/transactions/{id}.")
+    public void deleteInstallmentGroup(@PathVariable String groupId) {
+        transactionService.deleteInstallmentGroup(groupId);
     }
 }

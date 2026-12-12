@@ -7,6 +7,7 @@ import com.projeto.fintrack.domain.entity.User;
 import com.projeto.fintrack.domain.enums.TransactionType;
 import com.projeto.fintrack.domain.exception.BusinessException;
 import com.projeto.fintrack.domain.exception.ResourceNotFoundException;
+import com.projeto.fintrack.dto.request.InstallmentRequest;
 import com.projeto.fintrack.dto.request.TransactionFilterRequest;
 import com.projeto.fintrack.dto.request.TransactionRequest;
 import com.projeto.fintrack.dto.response.TransactionResponse;
@@ -33,6 +34,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -337,9 +339,127 @@ class TransactionServiceTest {
         assertThat(captor.getValue().getPageSize()).isEqualTo(5);
     }
 
+    // ---------- parcelamento ----------
+
+    @Test
+    @DisplayName("cria as parcelas dividindo o total em centavos, com resto nas primeiras")
+    void createInstallments_totalWithRemainder_splitsInCentsAndSumsExactly() {
+        // R$ 100 em 3 não divide exato: 33,34 + 33,33 + 33,33.
+        InstallmentRequest request = new InstallmentRequest(10L, 20L, TransactionType.EXPENSE,
+                new BigDecimal("100.00"), 3, "Notebook", LocalDate.of(2026, 3, 10));
+        given(accountRepository.findByIdAndUserId(10L, 1L)).willReturn(Optional.of(account));
+        given(categoryRepository.findAvailableByIdForUser(20L, 1L)).willReturn(Optional.of(category));
+        given(transactionRepository.saveAll(any())).willAnswer(inv -> inv.getArgument(0));
+        given(transactionMapper.toResponse(any(Transaction.class))).willReturn(response(99L));
+
+        List<TransactionResponse> result = service.createInstallments(request);
+
+        assertThat(result).hasSize(3);
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<Transaction>> captor = ArgumentCaptor.forClass(List.class);
+        verify(transactionRepository).saveAll(captor.capture());
+        List<Transaction> saved = captor.getValue();
+        assertThat(saved).extracting(Transaction::getAmount)
+                .containsExactly(new BigDecimal("33.34"), new BigDecimal("33.33"), new BigDecimal("33.33"));
+        // A soma das parcelas fecha exatamente com o total da compra.
+        assertThat(saved.stream().map(Transaction::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add))
+                .isEqualByComparingTo("100.00");
+        // Todas no mesmo grupo (UUID), numeradas de 1 a 3, descrição com sufixo.
+        assertThat(saved).extracting(Transaction::getInstallmentGroupId)
+                .containsOnly(saved.get(0).getInstallmentGroupId());
+        assertThat(UUID.fromString(saved.get(0).getInstallmentGroupId())).isNotNull();
+        assertThat(saved).extracting(Transaction::getInstallmentNumber).containsExactly(1, 2, 3);
+        assertThat(saved).extracting(Transaction::getInstallmentTotal).containsOnly(3);
+        assertThat(saved).extracting(Transaction::getDescription)
+                .containsExactly("Notebook (1/3)", "Notebook (2/3)", "Notebook (3/3)");
+        assertThat(saved).extracting(Transaction::getDate).containsExactly(
+                LocalDate.of(2026, 3, 10), LocalDate.of(2026, 4, 10), LocalDate.of(2026, 5, 10));
+    }
+
+    @Test
+    @DisplayName("ajusta o fim do mês sem deriva: 31/01 gera 28/02 e depois 31/03")
+    void createInstallments_firstDateOnMonthEnd_adjustsWithoutDrift() {
+        InstallmentRequest request = new InstallmentRequest(10L, 20L, TransactionType.EXPENSE,
+                new BigDecimal("300.00"), 3, null, LocalDate.of(2026, 1, 31));
+        given(accountRepository.findByIdAndUserId(10L, 1L)).willReturn(Optional.of(account));
+        given(categoryRepository.findAvailableByIdForUser(20L, 1L)).willReturn(Optional.of(category));
+        given(transactionRepository.saveAll(any())).willAnswer(inv -> inv.getArgument(0));
+        given(transactionMapper.toResponse(any(Transaction.class))).willReturn(response(99L));
+
+        service.createInstallments(request);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<Transaction>> captor = ArgumentCaptor.forClass(List.class);
+        verify(transactionRepository).saveAll(captor.capture());
+        List<Transaction> saved = captor.getValue();
+        // Fevereiro/2026 tem 28 dias; março volta para o dia 31 porque
+        // cada data sai da inicial, não da parcela anterior.
+        assertThat(saved).extracting(Transaction::getDate).containsExactly(
+                LocalDate.of(2026, 1, 31), LocalDate.of(2026, 2, 28), LocalDate.of(2026, 3, 31));
+        // Sem descrição informada, sobra só o sufixo da parcela.
+        assertThat(saved).extracting(Transaction::getDescription)
+                .containsExactly("(1/3)", "(2/3)", "(3/3)");
+    }
+
+    @Test
+    @DisplayName("rejeita parcelamento com tipo divergente do tipo da categoria")
+    void createInstallments_typeDifferentFromCategory_throwsBusinessException() {
+        category.setType(TransactionType.INCOME);
+        given(accountRepository.findByIdAndUserId(10L, 1L)).willReturn(Optional.of(account));
+        given(categoryRepository.findAvailableByIdForUser(20L, 1L)).willReturn(Optional.of(category));
+
+        assertThatThrownBy(() -> service.createInstallments(TestFixtures.installmentRequest(10L, 20L)))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("não é compatível");
+        verify(transactionRepository, never()).saveAll(any());
+    }
+
+    @Test
+    @DisplayName("rejeita parcelamento em conta de outro usuário")
+    void createInstallments_accountFromAnotherUser_throwsResourceNotFound() {
+        given(accountRepository.findByIdAndUserId(10L, 1L)).willReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.createInstallments(TestFixtures.installmentRequest(10L, 20L)))
+                .isInstanceOf(ResourceNotFoundException.class)
+                .hasMessage("Conta com id 10 não encontrado.");
+        verify(transactionRepository, never()).saveAll(any());
+    }
+
+    @Test
+    @DisplayName("exclui todas as parcelas do grupo do próprio usuário")
+    void deleteInstallmentGroup_existingGroup_deletesAllInstallments() {
+        String groupId = UUID.randomUUID().toString();
+        List<Transaction> group = List.of(
+                TestFixtures.transaction(user, account, category),
+                TestFixtures.transaction(user, account, category));
+        given(transactionRepository
+                .findByInstallmentGroupIdAndUserIdOrderByInstallmentNumberAsc(groupId, 1L))
+                .willReturn(group);
+
+        service.deleteInstallmentGroup(groupId);
+
+        verify(transactionRepository).deleteAll(group);
+    }
+
+    @Test
+    @DisplayName("excluir grupo inexistente ou de outro usuário resulta em não encontrado")
+    void deleteInstallmentGroup_notFoundOrFromAnotherUser_throwsResourceNotFound() {
+        String groupId = UUID.randomUUID().toString();
+        // A busca já filtra pelo dono: grupo alheio volta vazio, igual
+        // a grupo que nunca existiu.
+        given(transactionRepository
+                .findByInstallmentGroupIdAndUserIdOrderByInstallmentNumberAsc(groupId, 1L))
+                .willReturn(List.of());
+
+        assertThatThrownBy(() -> service.deleteInstallmentGroup(groupId))
+                .isInstanceOf(ResourceNotFoundException.class)
+                .hasMessage("Parcelamento com id " + groupId + " não encontrado.");
+        verify(transactionRepository, never()).deleteAll(any());
+    }
+
     /** Resposta mínima só para conferir que o service devolve o que o mapper produz. */
     private TransactionResponse response(Long id) {
         return new TransactionResponse(id, TransactionType.EXPENSE, new BigDecimal("150.00"),
-                "Mercado", TestFixtures.DEFAULT_DATE, null, null, null);
+                "Mercado", TestFixtures.DEFAULT_DATE, null, null, null, null, null, null);
     }
 }

@@ -13,6 +13,7 @@ import com.projeto.fintrack.dto.request.AccountRequest;
 import com.projeto.fintrack.dto.request.BudgetRequest;
 import com.projeto.fintrack.dto.request.RecurringTransactionRequest;
 import com.projeto.fintrack.dto.request.CategoryRequest;
+import com.projeto.fintrack.dto.request.InstallmentRequest;
 import com.projeto.fintrack.dto.request.TransactionRequest;
 import com.projeto.fintrack.dto.request.TransferRequest;
 
@@ -183,6 +184,12 @@ public final class TestFixtures {
     /** Requisição válida para criar uma categoria de despesa. */
     public static CategoryRequest categoryRequest() {
         return new CategoryRequest("Alimentação", TransactionType.EXPENSE, "#F44336");
+    }
+
+    /** Requisição válida de parcelamento: R$ 300 em 3x a partir da data padrão. */
+    public static InstallmentRequest installmentRequest(Long accountId, Long categoryId) {
+        return new InstallmentRequest(accountId, categoryId, TransactionType.EXPENSE,
+                new BigDecimal("300.00"), 3, "Notebook", DEFAULT_DATE);
     }
 
     /** Requisição válida para criar uma despesa na conta/categoria dadas. */

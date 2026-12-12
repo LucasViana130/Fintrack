@@ -22,6 +22,12 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long>,
 
     Optional<Transaction> findByIdAndUserId(Long id, Long userId);
 
+    // Todas as parcelas de um parcelamento do usuário, em ordem.
+    // Filtrar também pelo dono é o que faz grupo de outro usuário
+    // parecer inexistente (404) em vez de vazar a existência dele.
+    List<Transaction> findByInstallmentGroupIdAndUserIdOrderByInstallmentNumberAsc(
+            String installmentGroupId, Long userId);
+
     // Meses (yyyy-MM) que já têm ocorrência gerada para esta regra.
     // A geração preguiçosa consulta isto para saber o que falta
     // gerar, sem tentar inserir duplicado.

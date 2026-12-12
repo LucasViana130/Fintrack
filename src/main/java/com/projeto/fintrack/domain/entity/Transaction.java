@@ -62,6 +62,23 @@ public class Transaction {
     @Column(name = "reference_month", length = 7)
     private String referenceMonth;
 
+    /**
+     * Grupo do parcelamento ao qual esta parcela pertence (UUID
+     * gerado na criação da compra parcelada). Transação comum tem
+     * este campo e os dois abaixo nulos. É pelo grupo que se exclui
+     * o parcelamento inteiro de uma vez.
+     */
+    @Column(name = "installment_group_id", length = 36)
+    private String installmentGroupId;
+
+    /** Número desta parcela dentro do grupo, começando em 1. */
+    @Column(name = "installment_number")
+    private Integer installmentNumber;
+
+    /** Quantidade total de parcelas do grupo. */
+    @Column(name = "installment_total")
+    private Integer installmentTotal;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 

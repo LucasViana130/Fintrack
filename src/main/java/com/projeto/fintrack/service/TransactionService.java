@@ -6,6 +6,8 @@ import com.projeto.fintrack.domain.entity.Transaction;
 import com.projeto.fintrack.domain.entity.User;
 import com.projeto.fintrack.domain.exception.BusinessException;
 import com.projeto.fintrack.domain.exception.ResourceNotFoundException;
+import com.projeto.fintrack.domain.enums.TransactionType;
+import com.projeto.fintrack.dto.request.InstallmentRequest;
 import com.projeto.fintrack.dto.request.TransactionFilterRequest;
 import com.projeto.fintrack.dto.request.TransactionRequest;
 import com.projeto.fintrack.dto.response.TransactionResponse;
@@ -20,6 +22,11 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
@@ -39,7 +46,7 @@ public class TransactionService {
         Account account = getActiveAccountOfUser(request.accountId(), user.getId());
         Category category = getActiveCategoryForUser(request.categoryId(), user.getId());
 
-        validateCategoryType(request, category);
+        validateCategoryType(request.type(), category);
 
         Transaction transaction = Transaction.builder()
                 .user(user)
@@ -101,7 +108,7 @@ public class TransactionService {
         Account account = getActiveAccountOfUser(request.accountId(), user.getId());
         Category category = getActiveCategoryForUser(request.categoryId(), user.getId());
 
-        validateCategoryType(request, category);
+        validateCategoryType(request.type(), category);
 
         transaction.setAccount(account);
         transaction.setCategory(category);
@@ -121,6 +128,103 @@ public class TransactionService {
         transactionRepository.delete(transaction);
     }
 
+    /**
+     * Cria uma compra parcelada: N transações mensais ligadas pelo
+     * mesmo grupo.
+     *
+     * <p>Parcelas futuras são permitidas aqui (diferente da transação
+     * comum, que não aceita data futura): é justamente o ponto do
+     * parcelamento. Como cada parcela é uma transação normal, todas
+     * já contam no saldo da conta desde a criação — comportamento de
+     * limite de cartão, em que parcelar compromete o total na hora —
+     * e cada uma entra nos relatórios no mês da própria data.
+     */
+    @Transactional
+    public List<TransactionResponse> createInstallments(InstallmentRequest request) {
+        User user = userService.getAuthenticatedUser();
+
+        Account account = getActiveAccountOfUser(request.accountId(), user.getId());
+        Category category = getActiveCategoryForUser(request.categoryId(), user.getId());
+
+        validateCategoryType(request.type(), category);
+
+        int total = request.installments();
+        String groupId = UUID.randomUUID().toString();
+        List<BigDecimal> amounts = splitAmount(request.totalAmount(), total);
+        String baseDescription = request.description() == null ? "" : request.description().trim();
+
+        List<Transaction> installments = new ArrayList<>(total);
+        for (int i = 0; i < total; i++) {
+            // A data de cada parcela sai sempre da data inicial + i
+            // meses, nunca da parcela anterior: assim 31/01 gera
+            // 28/02 e depois 31/03, sem "deriva" para o dia 28 nos
+            // meses seguintes. O plusMonths do Java já ajusta para o
+            // último dia quando o mês é mais curto.
+            installments.add(Transaction.builder()
+                    .user(user)
+                    .account(account)
+                    .category(category)
+                    .type(request.type())
+                    .amount(amounts.get(i))
+                    .description(installmentDescription(baseDescription, i + 1, total))
+                    .date(request.firstDate().plusMonths(i))
+                    .installmentGroupId(groupId)
+                    .installmentNumber(i + 1)
+                    .installmentTotal(total)
+                    .build());
+        }
+
+        return transactionRepository.saveAll(installments).stream()
+                .map(transactionMapper::toResponse)
+                .toList();
+    }
+
+    /**
+     * Exclui o parcelamento inteiro (todas as parcelas do grupo).
+     * Excluir uma parcela só continua sendo o {@link #delete(Long)}
+     * comum, pelo id da transação.
+     */
+    @Transactional
+    public void deleteInstallmentGroup(String groupId) {
+        User user = userService.getAuthenticatedUser();
+        List<Transaction> installments = transactionRepository
+                .findByInstallmentGroupIdAndUserIdOrderByInstallmentNumberAsc(groupId, user.getId());
+        if (installments.isEmpty()) {
+            // Grupo inexistente e grupo de outro usuário respondem
+            // igual, para não revelar parcelamento alheio.
+            throw new ResourceNotFoundException("Parcelamento", groupId);
+        }
+        transactionRepository.deleteAll(installments);
+    }
+
+    /**
+     * Divide o total entre as parcelas em centavos inteiros.
+     *
+     * <p>Dividir em BigDecimal direto geraria dízima (100 / 3) e a
+     * soma das parcelas não fecharia com o total. Em centavos: cada
+     * parcela recebe o piso da divisão e os centavos que sobram vão
+     * um para cada uma das primeiras parcelas. Ex.: R$ 100 em 3 vira
+     * 33,34 + 33,33 + 33,33, somando exatamente R$ 100.
+     */
+    private List<BigDecimal> splitAmount(BigDecimal totalAmount, int installments) {
+        long totalCents = totalAmount.movePointRight(2).longValueExact();
+        long baseCents = totalCents / installments;
+        long remainderCents = totalCents % installments;
+
+        List<BigDecimal> amounts = new ArrayList<>(installments);
+        for (int i = 0; i < installments; i++) {
+            long cents = baseCents + (i < remainderCents ? 1 : 0);
+            amounts.add(BigDecimal.valueOf(cents, 2));
+        }
+        return amounts;
+    }
+
+    // "Notebook (2/10)"; sem descrição informada, só "(2/10)".
+    private String installmentDescription(String baseDescription, int number, int total) {
+        String suffix = "(" + number + "/" + total + ")";
+        return baseDescription.isEmpty() ? suffix : baseDescription + " " + suffix;
+    }
+
     private Account getActiveAccountOfUser(Long accountId, Long userId) {
         Account account = accountRepository.findByIdAndUserId(accountId, userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Conta", accountId));
@@ -135,10 +239,10 @@ public class TransactionService {
                 .orElseThrow(() -> new ResourceNotFoundException("Categoria", categoryId));
     }
 
-    private void validateCategoryType(TransactionRequest request, Category category) {
-        if (!category.getType().equals(request.type())) {
+    private void validateCategoryType(TransactionType type, Category category) {
+        if (!category.getType().equals(type)) {
             throw new BusinessException(
-                    "O tipo da transação (" + request.type() + ") não é compatível com o tipo da categoria (" + category.getType() + ")."
+                    "O tipo da transação (" + type + ") não é compatível com o tipo da categoria (" + category.getType() + ")."
             );
         }
     }
