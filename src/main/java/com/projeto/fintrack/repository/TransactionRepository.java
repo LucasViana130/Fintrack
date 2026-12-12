@@ -13,6 +13,7 @@ import org.springframework.data.repository.query.Param;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -52,6 +53,28 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long>,
             @Param("userId") Long userId,
             @Param("startDate") LocalDate startDate,
             @Param("endDate") LocalDate endDate
+    );
+
+    // Gasto do período agrupado por categoria, só das categorias
+    // pedidas. É a consulta dos orçamentos: uma ida ao banco traz o
+    // gasto de todas as categorias orçadas de uma vez, em vez de uma
+    // consulta por orçamento. Categoria sem gasto no período
+    // simplesmente não aparece no resultado (quem chama trata como 0).
+    @Query("""
+            SELECT t.category.id, COALESCE(SUM(t.amount), 0)
+            FROM Transaction t
+            WHERE t.user.id = :userId
+            AND t.type = 'EXPENSE'
+            AND t.category.id IN :categoryIds
+            AND t.date >= :start
+            AND t.date < :endExclusive
+            GROUP BY t.category.id
+            """)
+    List<Object[]> sumExpensesByCategoryIdsAndPeriod(
+            @Param("userId") Long userId,
+            @Param("categoryIds") Collection<Long> categoryIds,
+            @Param("start") LocalDate start,
+            @Param("endExclusive") LocalDate endExclusive
     );
 
     @Query("""

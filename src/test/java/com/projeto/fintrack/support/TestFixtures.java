@@ -1,6 +1,7 @@
 package com.projeto.fintrack.support;
 
 import com.projeto.fintrack.domain.entity.Account;
+import com.projeto.fintrack.domain.entity.Budget;
 import com.projeto.fintrack.domain.entity.Category;
 import com.projeto.fintrack.domain.entity.Transaction;
 import com.projeto.fintrack.domain.entity.Transfer;
@@ -8,6 +9,7 @@ import com.projeto.fintrack.domain.entity.User;
 import com.projeto.fintrack.domain.enums.AccountType;
 import com.projeto.fintrack.domain.enums.TransactionType;
 import com.projeto.fintrack.dto.request.AccountRequest;
+import com.projeto.fintrack.dto.request.BudgetRequest;
 import com.projeto.fintrack.dto.request.CategoryRequest;
 import com.projeto.fintrack.dto.request.TransactionRequest;
 import com.projeto.fintrack.dto.request.TransferRequest;
@@ -134,6 +136,20 @@ public final class TestFixtures {
     public static TransferRequest transferRequest(Long fromAccountId, Long toAccountId) {
         return new TransferRequest(fromAccountId, toAccountId,
                 new BigDecimal("200.00"), "Reserva do mês", DEFAULT_DATE);
+    }
+
+    /** Orçamento válido de R$ 800/mês para a categoria dada. */
+    public static Budget budget(User user, Category category) {
+        return Budget.builder()
+                .user(user)
+                .category(category)
+                .monthlyLimit(new BigDecimal("800.00"))
+                .build();
+    }
+
+    /** Requisição válida para orçar a categoria dada. */
+    public static BudgetRequest budgetRequest(Long categoryId) {
+        return new BudgetRequest(categoryId, new BigDecimal("800.00"));
     }
 
     /** Requisição válida para criar uma conta. */
