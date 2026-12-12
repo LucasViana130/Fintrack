@@ -65,6 +65,10 @@ class TransactionServiceTest {
     private TransactionMapper transactionMapper;
     @Mock
     private UserService userService;
+    // A listagem dispara a geração preguiçosa das recorrentes; aqui
+    // ela é só um mock (o comportamento dela tem teste próprio).
+    @Mock
+    private RecurringTransactionService recurringTransactionService;
 
     @InjectMocks
     private TransactionService service;

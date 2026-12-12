@@ -2,6 +2,7 @@ package com.projeto.fintrack.support;
 
 import com.projeto.fintrack.domain.entity.Account;
 import com.projeto.fintrack.domain.entity.Budget;
+import com.projeto.fintrack.domain.entity.RecurringTransaction;
 import com.projeto.fintrack.domain.entity.Category;
 import com.projeto.fintrack.domain.entity.Transaction;
 import com.projeto.fintrack.domain.entity.Transfer;
@@ -10,6 +11,7 @@ import com.projeto.fintrack.domain.enums.AccountType;
 import com.projeto.fintrack.domain.enums.TransactionType;
 import com.projeto.fintrack.dto.request.AccountRequest;
 import com.projeto.fintrack.dto.request.BudgetRequest;
+import com.projeto.fintrack.dto.request.RecurringTransactionRequest;
 import com.projeto.fintrack.dto.request.CategoryRequest;
 import com.projeto.fintrack.dto.request.TransactionRequest;
 import com.projeto.fintrack.dto.request.TransferRequest;
@@ -150,6 +152,27 @@ public final class TestFixtures {
     /** Requisição válida para orçar a categoria dada. */
     public static BudgetRequest budgetRequest(Long categoryId) {
         return new BudgetRequest(categoryId, new BigDecimal("800.00"));
+    }
+
+    /** Recorrente de despesa válida: R$ 100 todo dia 10, desde março/2026. */
+    public static RecurringTransaction recurring(User user, Account account, Category category) {
+        return RecurringTransaction.builder()
+                .user(user)
+                .account(account)
+                .category(category)
+                .type(TransactionType.EXPENSE)
+                .amount(new BigDecimal("100.00"))
+                .description("Assinatura")
+                .dayOfMonth(10)
+                .active(true)
+                .startMonth("2026-03")
+                .build();
+    }
+
+    /** Requisição válida para criar a recorrente padrão acima. */
+    public static RecurringTransactionRequest recurringRequest(Long accountId, Long categoryId) {
+        return new RecurringTransactionRequest(accountId, categoryId, TransactionType.EXPENSE,
+                new BigDecimal("100.00"), "Assinatura", 10, null, null);
     }
 
     /** Requisição válida para criar uma conta. */

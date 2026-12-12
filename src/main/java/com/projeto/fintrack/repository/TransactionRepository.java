@@ -22,6 +22,12 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long>,
 
     Optional<Transaction> findByIdAndUserId(Long id, Long userId);
 
+    // Meses (yyyy-MM) que já têm ocorrência gerada para esta regra.
+    // A geração preguiçosa consulta isto para saber o que falta
+    // gerar, sem tentar inserir duplicado.
+    @Query("SELECT t.referenceMonth FROM Transaction t WHERE t.recurring.id = :recurringId")
+    List<String> findReferenceMonthsByRecurringId(@Param("recurringId") Long recurringId);
+
     @Override
     @EntityGraph(attributePaths = {"account", "category"})
     Page<Transaction> findAll(Specification<Transaction> spec, Pageable pageable);

@@ -30,6 +30,7 @@ public class TransactionService {
     private final CategoryRepository categoryRepository;
     private final TransactionMapper transactionMapper;
     private final UserService userService;
+    private final RecurringTransactionService recurringTransactionService;
 
     @Transactional
     public TransactionResponse create(TransactionRequest request) {
@@ -53,9 +54,15 @@ public class TransactionService {
         return transactionMapper.toResponse(transactionRepository.save(transaction));
     }
 
-    @Transactional(readOnly = true)
+    // Não é readOnly de propósito: antes de listar, a geração
+    // preguiçosa das recorrentes pode precisar gravar as ocorrências
+    // que venceram desde a última visita (ver
+    // RecurringTransactionService para o porquê de não haver
+    // agendador).
+    @Transactional
     public Page<TransactionResponse> listWithFilters(TransactionFilterRequest filter) {
         User user = userService.getAuthenticatedUser();
+        recurringTransactionService.generateDue(user);
 
         PageRequest pageable = PageRequest.of(
                 filter.pageNumber(),

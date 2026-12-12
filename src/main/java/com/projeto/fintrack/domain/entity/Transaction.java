@@ -45,6 +45,23 @@ public class Transaction {
     @Column(nullable = false)
     private LocalDate date;
 
+    /**
+     * Regra recorrente que gerou esta transação, quando for o caso.
+     * Transação manual tem este campo nulo. Se a regra for excluída,
+     * o banco zera o vínculo (ON DELETE SET NULL) e o histórico fica.
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "recurring_id")
+    private RecurringTransaction recurring;
+
+    /**
+     * Mês (yyyy-MM) que esta ocorrência representa. Junto com
+     * {@code recurring} forma a chave única que impede gerar a mesma
+     * ocorrência duas vezes.
+     */
+    @Column(name = "reference_month", length = 7)
+    private String referenceMonth;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
