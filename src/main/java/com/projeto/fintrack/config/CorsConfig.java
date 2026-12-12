@@ -21,7 +21,14 @@ public class CorsConfig {
 
         config.setAllowedOrigins(allowedOrigins);
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
-        config.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "X-Requested-With"));
+        config.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "X-Requested-With",
+                // Quem chama pode mandar o próprio ID de correlação;
+                // sem liberar aqui, o navegador barra a requisição.
+                "X-Request-Id"));
+        // E o ID que a API devolve só é legível pelo JavaScript do
+        // frontend se estiver exposto — cabeçalho de resposta fora da
+        // lista padrão do CORS fica invisível para outra origem.
+        config.setExposedHeaders(List.of("X-Request-Id"));
         config.setAllowCredentials(true);
         config.setMaxAge(3600L);
 

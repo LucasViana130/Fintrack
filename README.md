@@ -200,6 +200,10 @@ curl http://localhost:8080/actuator/health
 
 Em produção a resposta é só o status, sem detalhes internos. No perfil `dev`, o health mostra os componentes (banco, disco etc.) para ajudar a depurar.
 
+### Logs e ID de correlação
+
+Toda requisição ganha um ID de correlação: ele volta no cabeçalho `X-Request-Id` da resposta, aparece no corpo dos erros (campo `requestId`) e em cada linha de log gerada durante a requisição. Se algo der errado, informar esse ID basta para achar a requisição exata no log. Quem chama pode mandar o próprio `X-Request-Id` (letras, dígitos e hífen, até 64 caracteres) e ele é reaproveitado; fora desse formato, a API gera um UUID novo. Cada requisição também deixa uma linha de resumo no log com método, caminho, status e duração — sem query string, corpo ou cabeçalhos. Em produção (perfil `prod`) o log sai em JSON estruturado no formato ECS, com o `requestId` como campo pesquisável; localmente continua em texto legível, com o ID entre colchetes.
+
 ---
 
 ## 🔐 Segurança

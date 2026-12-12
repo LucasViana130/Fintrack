@@ -62,3 +62,13 @@ logging:
   level:
     # Só o essencial em produção. DEBUG é coisa do perfil dev.
     com.projeto.fintrack: INFO
+  structured:
+    format:
+      # Log em JSON no console, no formato ECS (Elastic Common Schema),
+      # usando o structured logging nativo do Spring Boot 3.4 — sem
+      # biblioteca nova. Cada linha vira um objeto JSON com timestamp,
+      # nível, logger, mensagem e os valores do MDC como campos; é aí
+      # que entra o requestId de cada requisição, pesquisável no painel
+      # de logs do Render sem precisar caçar texto solto. Localmente o
+      # console continua em texto legível (ver application.yml).
+      console: ecs

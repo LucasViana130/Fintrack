@@ -124,6 +124,17 @@ springdoc:
   api-docs:
     path: /api-docs
 
+logging:
+  pattern:
+    # Padrão de console para rodar localmente: texto legível, com o ID
+    # de correlação da requisição entre colchetes (o %X{requestId} lê
+    # do MDC, onde o RequestIdFilter coloca o ID). Fora de uma
+    # requisição — na subida da aplicação, por exemplo — os colchetes
+    # saem vazios. Em produção este padrão não é usado: o perfil prod
+    # troca o console para JSON estruturado (ver application-prod.yml),
+    # e o mesmo ID aparece lá como campo do JSON.
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%thread] %logger{36} [%X{requestId}] - %msg%n"
+
 application:
   timezone: ${APP_TIMEZONE:America/Sao_Paulo}
   cors:
