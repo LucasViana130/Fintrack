@@ -1,9 +1,13 @@
 package com.projeto.fintrack.controller;
 
+import com.projeto.fintrack.dto.request.ImportTransactionsRequest;
 import com.projeto.fintrack.dto.request.InstallmentRequest;
 import com.projeto.fintrack.dto.request.TransactionFilterRequest;
 import com.projeto.fintrack.dto.request.TransactionRequest;
+import com.projeto.fintrack.dto.response.ImportPreviewResponse;
+import com.projeto.fintrack.dto.response.ImportResultResponse;
 import com.projeto.fintrack.dto.response.TransactionResponse;
+import com.projeto.fintrack.service.TransactionImportService;
 import com.projeto.fintrack.service.TransactionService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -12,7 +16,9 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 
@@ -24,6 +30,7 @@ import java.util.List;
 public class TransactionController {
 
     private final TransactionService transactionService;
+    private final TransactionImportService transactionImportService;
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
@@ -65,6 +72,26 @@ public class TransactionController {
                     + "Parcelas futuras já contam no saldo da conta, como limite de cartão.")
     public List<TransactionResponse> createInstallments(@Valid @RequestBody InstallmentRequest request) {
         return transactionService.createInstallments(request);
+    }
+
+    // Importação de extrato em duas etapas: primeiro a prévia (nada é
+    // gravado), depois a confirmação com as linhas revisadas.
+    @PostMapping(value = "/import/preview", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Operation(summary = "Prévia da importação de extrato CSV",
+            description = "Interpreta o arquivo (colunas data, descrição e valor; separador ; ou ,) "
+                    + "e devolve cada linha como OK, DUPLICATE ou ERROR, sem gravar nada.")
+    public ImportPreviewResponse importPreview(
+            @RequestParam("file") MultipartFile file,
+            @RequestParam("accountId") Long accountId) {
+        return transactionImportService.preview(file, accountId);
+    }
+
+    @PostMapping("/import")
+    @ResponseStatus(HttpStatus.CREATED)
+    @Operation(summary = "Importar linhas confirmadas do extrato",
+            description = "Grava todas as linhas de uma vez, ou nenhuma se alguma estiver inválida.")
+    public ImportResultResponse importRows(@Valid @RequestBody ImportTransactionsRequest request) {
+        return transactionImportService.importRows(request);
     }
 
     @DeleteMapping("/installments/{groupId}")

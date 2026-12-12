@@ -23,6 +23,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.util.Arrays;
@@ -50,6 +51,17 @@ public class GlobalExceptionHandler {
     public ErrorResponse handleBusiness(BusinessException ex, HttpServletRequest request) {
         logClientError(request, 400, ex.getMessage());
         return new ErrorResponse(400, "Bad Request", ex.getMessage());
+    }
+
+    // Arquivo maior que o limite do upload (ex.: extrato gigante na
+    // importação) é erro de quem enviou, não do servidor: 400 com
+    // explicação, em vez do 500 genérico.
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public ErrorResponse handleMaxUploadSize(MaxUploadSizeExceededException ex, HttpServletRequest request) {
+        String message = "O arquivo é maior que o limite permitido. Envie um arquivo menor.";
+        logClientError(request, 400, message);
+        return new ErrorResponse(400, "Bad Request", message);
     }
 
     @ExceptionHandler(UnauthorizedException.class)

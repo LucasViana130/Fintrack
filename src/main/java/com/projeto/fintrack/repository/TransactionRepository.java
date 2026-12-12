@@ -38,6 +38,24 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long>,
     @EntityGraph(attributePaths = {"account", "category"})
     Page<Transaction> findAll(Specification<Transaction> spec, Pageable pageable);
 
+    // Transações já lançadas na conta dentro do período do extrato,
+    // só com os campos que identificam uma linha. A prévia da
+    // importação usa isto para marcar duplicadas sem uma consulta
+    // por linha do arquivo.
+    @Query("""
+            SELECT t.date, t.amount, t.type, t.description FROM Transaction t
+            WHERE t.user.id = :userId
+            AND t.account.id = :accountId
+            AND t.date >= :start
+            AND t.date <= :end
+            """)
+    List<Object[]> findExistingForImport(
+            @Param("userId") Long userId,
+            @Param("accountId") Long accountId,
+            @Param("start") LocalDate start,
+            @Param("end") LocalDate end
+    );
+
     @Query("""
             SELECT COALESCE(SUM(t.amount), 0) FROM Transaction t
             WHERE t.user.id = :userId
