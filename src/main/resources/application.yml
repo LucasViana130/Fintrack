@@ -155,6 +155,15 @@ application:
       # só como hash, rotacionado a cada uso e revogável no logout e
       # na troca de senha (ver RefreshTokenService).
       refresh-expiration: ${JWT_REFRESH_EXPIRATION:604800000}
+    refresh-cookie:
+      # O refresh token viaja neste cookie httpOnly, fora do alcance
+      # do JavaScript. Front (Vercel) e API (Render) são domínios
+      # diferentes, então em produção o cookie é cross-site e só
+      # funciona com SameSite=None + Secure — é o padrão. Em
+      # desenvolvimento local o perfil dev troca para Lax sem Secure
+      # (http://localhost não tem TLS); ver application-dev.yml.
+      same-site: ${REFRESH_COOKIE_SAME_SITE:None}
+      secure: ${REFRESH_COOKIE_SECURE:true}
     rate-limit:
       # Teto de tentativas de login/cadastro por IP dentro da janela,
       # contando sucesso e falha (ver AuthRateLimitFilter). Os padrões

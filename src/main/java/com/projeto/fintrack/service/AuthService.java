@@ -1,12 +1,12 @@
 package com.projeto.fintrack.service;
 
 import com.projeto.fintrack.dto.request.LoginRequest;
-import com.projeto.fintrack.dto.request.RefreshTokenRequest;
 import com.projeto.fintrack.dto.request.RegisterRequest;
 import com.projeto.fintrack.dto.response.LoginResponse;
 import com.projeto.fintrack.dto.response.UserResponse;
 import com.projeto.fintrack.domain.entity.User;
 import com.projeto.fintrack.domain.exception.BusinessException;
+import com.projeto.fintrack.domain.exception.InvalidRefreshTokenException;
 import com.projeto.fintrack.mapper.UserMapper;
 import com.projeto.fintrack.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
@@ -27,6 +27,15 @@ public class AuthService {
     private final AuthenticationManager authenticationManager;
     private final UserMapper userMapper;
 
+    /**
+     * Sessão recém-aberta ou renovada: o corpo da resposta (acesso +
+     * usuário) e o refresh token em claro, que o controller coloca no
+     * cookie httpOnly. O refresh nunca entra no corpo — se entrasse, o
+     * JavaScript voltaria a enxergá-lo e o cookie perderia o sentido.
+     */
+    public record Session(LoginResponse response, String refreshToken) {
+    }
+
     @Transactional
     public UserResponse register(RegisterRequest request) {
         if (userRepository.existsByEmail(request.email())) {
@@ -42,7 +51,7 @@ public class AuthService {
         return userMapper.toResponse(userRepository.save(user));
     }
 
-    public LoginResponse login(LoginRequest request) {
+    public Session login(LoginRequest request) {
         authenticationManager.authenticate(
                 new UsernamePasswordAuthenticationToken(request.email(), request.password())
         );
@@ -54,7 +63,7 @@ public class AuthService {
         // Cada login abre uma família de refresh tokens nova: sair de
         // um aparelho não derruba a sessão dos outros.
         String refreshToken = refreshTokenService.issueForLogin(user);
-        return new LoginResponse(token, refreshToken, userMapper.toResponse(user));
+        return new Session(new LoginResponse(token, userMapper.toResponse(user)), refreshToken);
     }
 
     /**
@@ -68,21 +77,30 @@ public class AuthService {
      * exceção do 401 sem rollback. Se este método abrisse a transação,
      * a exceção desfaria a revogação.
      */
-    public LoginResponse refresh(RefreshTokenRequest request) {
+    public Session refresh(String refreshToken) {
+        // Sem cookie não há o que rotacionar. A resposta é o mesmo 401
+        // genérico de token inválido: quem chama não precisa saber se
+        // faltou cookie ou se o token não valia.
+        if (refreshToken == null || refreshToken.isBlank()) {
+            throw new InvalidRefreshTokenException();
+        }
         RefreshTokenService.RotatedToken rotated =
-                refreshTokenService.rotate(request.refreshToken());
+                refreshTokenService.rotate(refreshToken);
         String token = jwtService.generateToken(rotated.user());
-        return new LoginResponse(token, rotated.refreshToken(),
-                userMapper.toResponse(rotated.user()));
+        return new Session(
+                new LoginResponse(token, userMapper.toResponse(rotated.user())),
+                rotated.refreshToken());
     }
 
     /**
      * Encerra a sessão revogando a família do refresh token. É
-     * idempotente: token desconhecido também responde sucesso, para
-     * não vazar se ele existia.
+     * idempotente: token desconhecido — ou cookie ausente — também
+     * responde sucesso, para não vazar se ele existia.
      */
-    public void logout(RefreshTokenRequest request) {
-        refreshTokenService.revokeFamilyOf(request.refreshToken());
+    public void logout(String refreshToken) {
+        if (refreshToken != null && !refreshToken.isBlank()) {
+            refreshTokenService.revokeFamilyOf(refreshToken);
+        }
     }
 }
 

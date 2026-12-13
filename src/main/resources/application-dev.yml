@@ -38,3 +38,14 @@ logging:
     # DEBUG só no código do projeto. O restante (Spring, Hibernate)
     # continua no nível padrão para o log não virar uma enxurrada.
     com.projeto.fintrack: DEBUG
+
+application:
+  security:
+    refresh-cookie:
+      # Localmente front e API são localhost (o Vite faz proxy), então
+      # não há cross-site de verdade: Lax basta e Secure precisa sair,
+      # porque http://localhost não tem TLS e o navegador descartaria
+      # um cookie Secure. Em produção valem os padrões do
+      # application.yml (None + Secure).
+      same-site: Lax
+      secure: false

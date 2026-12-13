@@ -3,20 +3,18 @@ package com.projeto.fintrack.dto.response;
 /**
  * Resposta do login e da renovação de sessão.
  *
- * <p>{@code token} é o JWT de acesso, curto (15 minutos), enviado no
- * cabeçalho {@code Authorization}. {@code refreshToken} é o token
- * opaco de longa duração (7 dias) que o frontend guarda e apresenta em
- * {@code POST /api/auth/refresh} para ganhar um par novo sem pedir a
- * senha. Ele rotaciona a cada uso: o valor desta resposta substitui o
- * anterior, que deixa de valer.
+ * <p>Só vai no corpo o que o JavaScript precisa ver: {@code token} é
+ * o JWT de acesso, curto (15 minutos), enviado depois no cabeçalho
+ * {@code Authorization}. O refresh token NÃO aparece aqui — ele viaja
+ * num cookie {@code httpOnly} (ver RefreshTokenCookie), justamente
+ * para o JavaScript não conseguir lê-lo.
  */
 public record LoginResponse(
         String token,
         String type,
-        UserResponse user,
-        String refreshToken
+        UserResponse user
 ) {
-    public LoginResponse(String token, String refreshToken, UserResponse user) {
-        this(token, "Bearer", user, refreshToken);
+    public LoginResponse(String token, UserResponse user) {
+        this(token, "Bearer", user);
     }
 }

@@ -194,6 +194,8 @@ Não existe perfil padrão de propósito: se um deploy esquecer de declarar o pe
 | `DB_SSLMODE` | Não | `require` em `prod` | Modo SSL da conexão em produção |
 | `JWT_EXPIRATION` | Não | `900000` | Validade do token de acesso, em milissegundos (15 minutos) |
 | `JWT_REFRESH_EXPIRATION` | Não | `604800000` | Validade do refresh token, em milissegundos (7 dias) |
+| `REFRESH_COOKIE_SAME_SITE` | Não | `None` | `SameSite` do cookie de refresh (`Lax` no perfil `dev`) |
+| `REFRESH_COOKIE_SECURE` | Não | `true` | `Secure` do cookie de refresh (`false` no perfil `dev`) |
 | `CORS_ALLOWED_ORIGINS` | Não | `http://localhost:5173` e o site em produção | Origens aceitas pelo navegador, separadas por vírgula |
 | `APP_TIMEZONE` | Não | `America/Sao_Paulo` | Fuso usado nos relatórios e nas datas do dia a dia |
 | `AUTH_RATE_LIMIT_LOGIN_MAX` | Não | `40` | Tentativas de login por IP na janela |
@@ -212,9 +214,9 @@ Todos os endpoints de `/api` exigem `Authorization: Bearer <token>`, exceto cada
 | Método e rota | Descrição |
 | --- | --- |
 | `POST /api/auth/register` | Cadastro |
-| `POST /api/auth/login` | Login; devolve token de acesso e refresh token |
-| `POST /api/auth/refresh` | Rotaciona o refresh token e devolve um par novo |
-| `POST /api/auth/logout` | Revoga a sessão do refresh token apresentado |
+| `POST /api/auth/login` | Login; devolve o token de acesso e grava o refresh em cookie `httpOnly` |
+| `POST /api/auth/refresh` | Rotaciona o refresh do cookie e devolve um acesso novo |
+| `POST /api/auth/logout` | Revoga a sessão do cookie e apaga o cookie |
 | `GET` / `PUT /api/users/me` | Perfil do usuário logado |
 | `POST` `GET` `PUT` `DELETE /api/accounts` | CRUD de contas (listagem já traz o saldo) |
 | `POST` `GET` `PUT` `DELETE /api/categories` | CRUD de categorias |
@@ -238,7 +240,7 @@ A documentação interativa completa (Swagger) fica disponível no perfil `dev`.
 
 ## Segurança
 
-- **Sessão em duas camadas.** O token de acesso é um JWT de 15 minutos — curto porque JWT não pode ser revogado. Quem mantém a sessão é o refresh token: opaco, de 7 dias, guardado no banco só como hash SHA-256 e rotacionado a cada uso. Se um refresh já rotacionado reaparecer, é sinal de roubo: a família inteira daquela sessão é revogada, inclusive o token mais novo. Logout revoga a sessão e troca de senha revoga todas.
+- **Sessão em duas camadas.** O token de acesso é um JWT de 15 minutos — curto porque JWT não pode ser revogado. Quem mantém a sessão é o refresh token: opaco, de 7 dias, guardado no banco só como hash SHA-256 e rotacionado a cada uso. Se um refresh já rotacionado reaparecer, é sinal de roubo: a família inteira daquela sessão é revogada, inclusive o token mais novo. Logout revoga a sessão e troca de senha revoga todas. O refresh viaja num cookie `httpOnly` (`Path=/api/auth`), fora do alcance do JavaScript: um XSS não consegue lê-lo. Como front e API são domínios diferentes, o cookie é cross-site (`SameSite=None` + `Secure`), e refresh/logout conferem o `Origin` contra as origens permitidas para fechar o CSRF que o `SameSite=None` abriria. O token de acesso continua no `localStorage` do frontend — limitação restante, mitigada pela validade de 15 minutos.
 - **Rate limit por IP** no login (40), cadastro (30) e refresh (60) a cada 5 minutos, contando sucesso e falha. Estourou, responde 429 com `Retry-After` antes de qualquer verificação de senha. Os padrões são generosos porque a suíte E2E cria dezenas de usuários do mesmo IP em menos de um minuto; apertar em produção é só definir as variáveis.
 - **Senhas** com hash BCrypt. Trocar a senha exige a senha atual.
 - **Isolamento entre usuários**: toda consulta é filtrada pelo dono e recurso alheio responde 404.
@@ -257,7 +259,7 @@ A documentação interativa completa (Swagger) fica disponível no perfil `dev`.
 ./mvnw verify   # unitários + integração (Testcontainers) + cobertura JaCoCo
 ```
 
-São 156 testes unitários cobrindo services, parser de CSV, filtros de segurança e observabilidade, com relógio injetável nos testes que dependem de data. Os testes de integração sobem um PostgreSQL real via Testcontainers e validam a aplicação inteira, incluindo as migrations. O relatório de cobertura do JaCoCo sai em `target/site/jacoco`.
+São 170 testes unitários cobrindo services, parser de CSV, filtros de segurança e observabilidade, com relógio injetável nos testes que dependem de data. Os testes de integração sobem um PostgreSQL real via Testcontainers e validam a aplicação inteira, incluindo as migrations. O relatório de cobertura do JaCoCo sai em `target/site/jacoco`.
 
 O CI (GitHub Actions) roda a cada push e pull request com três jobs: testes unitários e de integração, build da imagem Docker e um smoke test que sobe o `docker-compose` de verdade e espera o readiness responder. O deploy no Render é automático a cada push na `main`.
 
@@ -265,7 +267,7 @@ O CI (GitHub Actions) roda a cada push e pull request com três jobs: testes uni
 
 **Recorrentes geradas na leitura, sem agendador.** A instância gratuita do Render hiberna sem uso, então um job diário agendado simplesmente não rodaria em muitos dias. Em vez disso, a geração é preguiçosa e idempotente: ao listar transações ou regras, a API gera todas as ocorrências vencidas que ainda faltam, com uma trava única no banco por regra e mês de referência para nunca duplicar. O custo é uma verificação a mais na listagem; o ganho é que funciona igual com a instância acordando uma vez por semana.
 
-**Refresh token opaco com hash e família.** Guardar o token em texto puro no banco transformaria um vazamento do banco em sessões roubadas prontas para uso; por isso só o hash SHA-256 é persistido. Cada login cria uma família de tokens, a rotação revoga o anterior dentro da mesma família e o reuso de um token revogado derruba a família toda — é assim que o roubo de um refresh vira, no máximo, uma sessão encerrada.
+**Refresh token opaco com hash e família.** Guardar o token em texto puro no banco transformaria um vazamento do banco em sessões roubadas prontas para uso; por isso só o hash SHA-256 é persistido. Cada login cria uma família de tokens, a rotação revoga o anterior dentro da mesma família e o reuso de um token revogado derruba a família toda — é assim que o roubo de um refresh vira, no máximo, uma sessão encerrada. No navegador ele fica num cookie `httpOnly`, não no `localStorage`: o JavaScript nunca vê o valor, então um XSS não tem o que roubar. O preço é o cookie cross-site entre Vercel e Render (`SameSite=None` + `Secure`, com conferência de `Origin` nas rotas que leem o cookie) e um trade-off conhecido dos planos gratuitos em domínios separados: navegadores que bloqueiam cookies de terceiros, como o Safari com ITP, podem descartar o cookie e a sessão cair a cada expiração do acesso (15 minutos), pedindo login de novo.
 
 **Rate limit em memória.** Para uma única instância, um contador em memória com janela deslizante resolve sem biblioteca nova nem infraestrutura extra. A limitação é conhecida e documentada no código: com várias instâncias, o limite efetivo multiplica pelo número delas, e aí o caminho seria um armazenamento compartilhado.
 

@@ -2,6 +2,7 @@ package com.projeto.fintrack.service;
 
 import com.projeto.fintrack.domain.entity.User;
 import com.projeto.fintrack.domain.exception.BusinessException;
+import com.projeto.fintrack.domain.exception.InvalidRefreshTokenException;
 import com.projeto.fintrack.dto.request.LoginRequest;
 import com.projeto.fintrack.dto.request.RegisterRequest;
 import com.projeto.fintrack.dto.response.LoginResponse;
@@ -121,14 +122,18 @@ class AuthServiceTest {
         given(refreshTokenService.issueForLogin(user)).willReturn("refresh-token-de-teste");
         given(userMapper.toResponse(user)).willReturn(userResponse);
 
-        LoginResponse result = service.login(request);
+        AuthService.Session result = service.login(request);
 
-        assertThat(result.token()).isEqualTo("token-jwt-de-teste");
-        // Junto vai o refresh token da sessão nova, que o frontend
-        // guarda para renovar o acesso sem pedir a senha.
+        assertThat(result.response().token()).isEqualTo("token-jwt-de-teste");
+        // O refresh da sessão nova volta separado do corpo: quem o
+        // recebe é o controller, para colocar no cookie httpOnly. O
+        // corpo (LoginResponse) nem tem campo para ele.
         assertThat(result.refreshToken()).isEqualTo("refresh-token-de-teste");
-        assertThat(result.type()).isEqualTo("Bearer");
-        assertThat(result.user()).isEqualTo(userResponse);
+        assertThat(LoginResponse.class.getRecordComponents())
+                .extracting(component -> component.getName())
+                .doesNotContain("refreshToken");
+        assertThat(result.response().type()).isEqualTo("Bearer");
+        assertThat(result.response().user()).isEqualTo(userResponse);
         // As credenciais foram conferidas pelo AuthenticationManager do
         // Spring Security, que é quem valida a senha contra o hash.
         ArgumentCaptor<UsernamePasswordAuthenticationToken> captor =
@@ -162,5 +167,44 @@ class AuthServiceTest {
                 .isInstanceOf(BusinessException.class)
                 .hasMessage("Usuário não encontrado.");
         verify(jwtService, never()).generateToken(any());
+    }
+
+    // ---------- refresh / logout (cookie) ----------
+
+    @Test
+    @DisplayName("refresh válido rotaciona e devolve acesso novo com o refresh seguinte")
+    void refresh_validToken_rotatesAndReturnsNewSession() {
+        User user = TestFixtures.user(1L);
+        UserResponse userResponse = new UserResponse(1L, "Lucas", "lucas@teste.example.com", null);
+        given(refreshTokenService.rotate("refresh-antigo"))
+                .willReturn(new RefreshTokenService.RotatedToken(user, "refresh-novo"));
+        given(jwtService.generateToken(user)).willReturn("acesso-novo");
+        given(userMapper.toResponse(user)).willReturn(userResponse);
+
+        AuthService.Session result = service.refresh("refresh-antigo");
+
+        assertThat(result.response().token()).isEqualTo("acesso-novo");
+        assertThat(result.refreshToken()).isEqualTo("refresh-novo");
+    }
+
+    @Test
+    @DisplayName("refresh sem cookie responde o mesmo 401 genérico de token inválido")
+    void refresh_missingCookie_throwsInvalidRefreshToken() {
+        assertThatThrownBy(() -> service.refresh(null))
+                .isInstanceOf(InvalidRefreshTokenException.class);
+        assertThatThrownBy(() -> service.refresh("  "))
+                .isInstanceOf(InvalidRefreshTokenException.class);
+        verify(refreshTokenService, never()).rotate(any());
+    }
+
+    @Test
+    @DisplayName("logout revoga a família do cookie e tolera cookie ausente")
+    void logout_revokesFamilyAndToleratesMissingCookie() {
+        service.logout("refresh-do-cookie");
+        verify(refreshTokenService).revokeFamilyOf("refresh-do-cookie");
+
+        // Sem cookie não há o que revogar — e não pode dar erro.
+        service.logout(null);
+        verify(refreshTokenService).revokeFamilyOf(any());
     }
 }
