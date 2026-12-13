@@ -26,7 +26,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
 /**
- * Limita quantas tentativas de login e de cadastro um mesmo IP pode
+ * Limita quantas tentativas de login, cadastro e renovação de sessão
+ * um mesmo IP pode
  * fazer numa janela de tempo, para dificultar força bruta de senha e
  * criação em massa de contas.
  *
@@ -79,6 +80,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
 
     static final String LOGIN_PATH = "/api/auth/login";
     static final String REGISTER_PATH = "/api/auth/register";
+    static final String REFRESH_PATH = "/api/auth/refresh";
 
     // Teto de chaves (IP + endpoint) guardadas. Acima disso, varremos o
     // mapa removendo o que já expirou. 10 mil chaves com poucas dezenas
@@ -102,6 +104,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
     private final ObjectMapper objectMapper;
     private final int loginMaxAttempts;
     private final int registerMaxAttempts;
+    private final int refreshMaxAttempts;
     private final Duration window;
 
     // Chave "endpoint|ip" -> instantes das tentativas dentro da janela,
@@ -115,6 +118,8 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
             int loginMaxAttempts,
             @Value("${application.security.rate-limit.register-max-attempts:30}")
             int registerMaxAttempts,
+            @Value("${application.security.rate-limit.refresh-max-attempts:60}")
+            int refreshMaxAttempts,
             @Value("${application.security.rate-limit.window-minutes:5}")
             long windowMinutes
     ) {
@@ -122,6 +127,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         this.objectMapper = objectMapper;
         this.loginMaxAttempts = loginMaxAttempts;
         this.registerMaxAttempts = registerMaxAttempts;
+        this.refreshMaxAttempts = refreshMaxAttempts;
         this.window = Duration.ofMinutes(windowMinutes);
     }
 
@@ -214,7 +220,12 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         });
     }
 
-    // Só POST nos dois endpoints de autenticação é limitado. Qualquer
+    // Só POST nos endpoints de autenticação é limitado. O refresh
+    // entra com limite generoso: ele é chamado automaticamente pelo
+    // frontend a cada expiração do acesso (15 minutos) e em rajadas
+    // quando várias requisições falham juntas — mas continua sendo um
+    // endpoint público que aceita um segredo, então um teto por IP
+    // dificulta testar refresh tokens roubados em massa. Qualquer
     // outra rota/método devolve null e passa direto.
     private Integer limitFor(HttpServletRequest request) {
         if (!"POST".equalsIgnoreCase(request.getMethod())) {
@@ -223,6 +234,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         return switch (request.getRequestURI()) {
             case LOGIN_PATH -> loginMaxAttempts;
             case REGISTER_PATH -> registerMaxAttempts;
+            case REFRESH_PATH -> refreshMaxAttempts;
             default -> null;
         };
     }

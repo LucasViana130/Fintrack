@@ -147,7 +147,14 @@ application:
       # aplicação não sobe (e segredo com menos de 32 caracteres é
       # recusado na inicialização). Nunca escreva um segredo real aqui.
       secret: ${JWT_SECRET}
-      expiration: ${JWT_EXPIRATION:86400000}
+      # Token de acesso curto (900000 ms = 15 minutos): JWT não pode
+      # ser revogado, então quem limita o estrago de um vazamento é a
+      # validade curta. Quem mantém a sessão é o refresh token abaixo.
+      expiration: ${JWT_EXPIRATION:900000}
+      # Refresh token (604800000 ms = 7 dias): opaco, guardado no banco
+      # só como hash, rotacionado a cada uso e revogável no logout e
+      # na troca de senha (ver RefreshTokenService).
+      refresh-expiration: ${JWT_REFRESH_EXPIRATION:604800000}
     rate-limit:
       # Teto de tentativas de login/cadastro por IP dentro da janela,
       # contando sucesso e falha (ver AuthRateLimitFilter). Os padrões
@@ -160,4 +167,7 @@ application:
       # de código novo.
       login-max-attempts: ${AUTH_RATE_LIMIT_LOGIN_MAX:40}
       register-max-attempts: ${AUTH_RATE_LIMIT_REGISTER_MAX:30}
+      # Renovação de sessão é automática e pode vir em rajada quando o
+      # acesso expira com várias requisições em voo; limite generoso.
+      refresh-max-attempts: ${AUTH_RATE_LIMIT_REFRESH_MAX:60}
       window-minutes: ${AUTH_RATE_LIMIT_WINDOW_MINUTES:5}

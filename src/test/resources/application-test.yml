@@ -18,6 +18,7 @@ application:
       # quebraria com 429 sem relação com o que ele testa.
       login-max-attempts: 100000
       register-max-attempts: 100000
+      refresh-max-attempts: 100000
       window-minutes: 5
 
 spring:

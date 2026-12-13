@@ -2,6 +2,7 @@ package com.projeto.fintrack.handler;
 
 import com.fasterxml.jackson.databind.exc.InvalidFormatException;
 import com.projeto.fintrack.domain.exception.BusinessException;
+import com.projeto.fintrack.domain.exception.InvalidRefreshTokenException;
 import com.projeto.fintrack.domain.exception.ResourceNotFoundException;
 import com.projeto.fintrack.domain.exception.UnauthorizedException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -69,6 +70,17 @@ public class GlobalExceptionHandler {
     public ErrorResponse handleUnauthorized(UnauthorizedException ex, HttpServletRequest request) {
         logClientError(request, 403, ex.getMessage());
         return new ErrorResponse(403, "Forbidden", ex.getMessage());
+    }
+
+    // Refresh token inválido/expirado/revogado/reusado: 401 sempre com
+    // a mesma mensagem, sem revelar qual foi o caso. O frontend trata
+    // esse 401 encerrando a sessão e voltando para a tela de login.
+    @ExceptionHandler(InvalidRefreshTokenException.class)
+    @ResponseStatus(HttpStatus.UNAUTHORIZED)
+    public ErrorResponse handleInvalidRefreshToken(
+            InvalidRefreshTokenException ex, HttpServletRequest request) {
+        logClientError(request, 401, ex.getMessage());
+        return new ErrorResponse(401, "Unauthorized", ex.getMessage());
     }
 
     @ExceptionHandler(BadCredentialsException.class)

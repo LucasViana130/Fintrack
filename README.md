@@ -93,7 +93,9 @@ Cliente (Frontend / Postman)
 | Método | Endpoint | Descrição |
 |--------|----------|-----------|
 | `POST` | `/api/auth/register` | Cadastrar novo usuário |
-| `POST` | `/api/auth/login` | Login e obtenção do token JWT |
+| `POST` | `/api/auth/login` | Login e obtenção dos tokens de acesso e refresh |
+| `POST` | `/api/auth/refresh` | Renovar a sessão com o refresh token (rotação) |
+| `POST` | `/api/auth/logout` | Encerrar a sessão revogando o refresh token |
 
 ### 👤 Usuários
 
@@ -208,7 +210,8 @@ Toda requisição ganha um ID de correlação: ele volta no cabeçalho `X-Reques
 
 ## 🔐 Segurança
 
-- **Autenticação JWT stateless** — token com expiração de 24h assinado com HMAC256
+- **Autenticação JWT stateless** — token de acesso curto (15 min) assinado com HMAC256
+- **Refresh token com rotação** — token opaco de 7 dias, guardado no banco só como hash SHA-256, rotacionado a cada uso; reuso de um token já rotacionado revoga a sessão inteira (sinal de roubo), e logout e troca de senha revogam as sessões
 - **Senhas com BCrypt** — nunca armazenadas em texto puro
 - **Isolamento de dados** — cada usuário acessa apenas seus próprios recursos
 - **404 para recursos alheios** — nunca confirmamos a existência de dados de outros usuários (segurança OWASP)
@@ -269,7 +272,8 @@ O backend está hospedado no **Railway** com PostgreSQL gerenciado.
 | `DB_USER` | Usuário do banco |
 | `DB_PASSWORD` | Senha do banco |
 | `JWT_SECRET` | Secret para assinar tokens |
-| `JWT_EXPIRATION` | Expiração em ms (86400000 = 24h) |
+| `JWT_EXPIRATION` | Expiração do token de acesso em ms (900000 = 15 min) |
+| `JWT_REFRESH_EXPIRATION` | Expiração do refresh token em ms (604800000 = 7 dias) |
 
 ---
 

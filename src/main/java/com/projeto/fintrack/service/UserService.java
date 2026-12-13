@@ -20,6 +20,7 @@ public class UserService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final UserMapper userMapper;
+    private final RefreshTokenService refreshTokenService;
 
     public UserResponse getProfile() {
         return userMapper.toResponse(getAuthenticatedUser());
@@ -47,6 +48,12 @@ public class UserService {
                 throw new BusinessException("Senha atual incorreta.");
             }
             user.setPassword(passwordEncoder.encode(request.password()));
+            // Senha nova, sessões antigas fora: revoga todos os refresh
+            // tokens do usuário. Sem isso, um refresh token roubado
+            // continuaria renovando acesso mesmo depois da troca de
+            // senha feita justamente para expulsar o invasor. A pessoa
+            // precisa logar de novo nos aparelhos — inclusive neste.
+            refreshTokenService.revokeAllForUser(user.getId());
         }
 
         return userMapper.toResponse(userRepository.save(user));

@@ -48,6 +48,8 @@ class AuthServiceTest {
     @Mock
     private JwtService jwtService;
     @Mock
+    private RefreshTokenService refreshTokenService;
+    @Mock
     private AuthenticationManager authenticationManager;
     @Mock
     private UserMapper userMapper;
@@ -116,11 +118,15 @@ class AuthServiceTest {
         UserResponse userResponse = new UserResponse(1L, "Lucas", "lucas@teste.example.com", null);
         given(userRepository.findByEmail("lucas@teste.example.com")).willReturn(Optional.of(user));
         given(jwtService.generateToken(user)).willReturn("token-jwt-de-teste");
+        given(refreshTokenService.issueForLogin(user)).willReturn("refresh-token-de-teste");
         given(userMapper.toResponse(user)).willReturn(userResponse);
 
         LoginResponse result = service.login(request);
 
         assertThat(result.token()).isEqualTo("token-jwt-de-teste");
+        // Junto vai o refresh token da sessão nova, que o frontend
+        // guarda para renovar o acesso sem pedir a senha.
+        assertThat(result.refreshToken()).isEqualTo("refresh-token-de-teste");
         assertThat(result.type()).isEqualTo("Bearer");
         assertThat(result.user()).isEqualTo(userResponse);
         // As credenciais foram conferidas pelo AuthenticationManager do
@@ -143,6 +149,7 @@ class AuthServiceTest {
                 .isInstanceOf(BadCredentialsException.class);
         // Sem autenticação, nenhum token é gerado.
         verify(jwtService, never()).generateToken(any());
+        verify(refreshTokenService, never()).issueForLogin(any());
     }
 
     @Test

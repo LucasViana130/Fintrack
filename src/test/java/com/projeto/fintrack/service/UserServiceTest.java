@@ -53,6 +53,8 @@ class UserServiceTest {
     private PasswordEncoder passwordEncoder;
     @Mock
     private UserMapper userMapper;
+    @Mock
+    private RefreshTokenService refreshTokenService;
 
     @InjectMocks
     private UserService service;
@@ -125,6 +127,8 @@ class UserServiceTest {
         // Sem senha na requisição, a senha atual fica intacta.
         assertThat(user.getPassword()).isEqualTo("$2a$hash-atual");
         verify(passwordEncoder, never()).encode(any());
+        // E nenhuma sessão é derrubada por uma troca só de nome.
+        verify(refreshTokenService, never()).revokeAllForUser(any());
     }
 
     @Test
@@ -159,6 +163,9 @@ class UserServiceTest {
         // A nova senha é codificada antes de salvar, como no cadastro.
         assertThat(user.getPassword()).isEqualTo("$2a$novo-hash");
         verify(passwordEncoder).encode("nova-senha-456");
+        // Trocar a senha derruba todas as sessões: nenhum refresh
+        // token antigo continua renovando acesso.
+        verify(refreshTokenService).revokeAllForUser(user.getId());
     }
 
     @Test

@@ -38,7 +38,12 @@ public class SecurityConfig {
                 .cors(cors -> {})
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login").permitAll()
+                        // Refresh e logout também são públicos: quem renova está
+                        // com o acesso expirado, e quem sai pode estar também.
+                        // A credencial dessas rotas é o próprio refresh token,
+                        // validado no service — e o rate limit cobre o refresh.
+                        .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login",
+                                "/api/auth/refresh", "/api/auth/logout").permitAll()
                         .requestMatchers("/swagger-ui/**", "/api-docs/**", "/swagger-ui.html").permitAll()
                         // Health check e info são públicos de propósito:
                         // quem monitora o deploy (Render, um uptime
