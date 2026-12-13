@@ -1,285 +1,298 @@
 <div align="center">
 
-# 💳 FinTrack API
+# FinTrack API
 
-### Backend — API REST de Controle Financeiro Pessoal
+Backend de um sistema de controle financeiro pessoal.
 
 [![Java](https://img.shields.io/badge/Java-17-orange?style=flat-square&logo=openjdk)](https://www.oracle.com/java/)
 [![Spring Boot](https://img.shields.io/badge/Spring_Boot-3.4-brightgreen?style=flat-square&logo=springboot)](https://spring.io/projects/spring-boot)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-blue?style=flat-square&logo=postgresql)](https://www.postgresql.org/)
-[![Railway](https://img.shields.io/badge/Deploy-Railway-purple?style=flat-square&logo=railway)](https://railway.app)
+[![CI backend](https://github.com/LucasViana130/Fintrack/actions/workflows/ci.yml/badge.svg)](https://github.com/LucasViana130/Fintrack/actions/workflows/ci.yml)
+[![Deploy](https://img.shields.io/badge/Deploy-Render-46E3B7?style=flat-square&logo=render)](https://render.com)
 
-**[🌐 Aplicação Completa](https://fintrack-web-rosy.vercel.app/)** •
-**[📖 Swagger UI](https://fintrack-production-39f1.up.railway.app/swagger-ui.html)** •
-**[💻 Repositório Frontend](https://github.com/LucasViana130/fintrack-web)**
+[Aplicação](https://fintrack-web-rosy.vercel.app) ·
+[Repositório do frontend](https://github.com/LucasViana130/fintrack-web) ·
+[Health check](https://fintrack-api-xgyn.onrender.com/actuator/health)
 
 </div>
 
----
+## Sobre
 
-## 📌 Sobre o projeto
+API REST em Spring Boot que concentra as regras de um controle financeiro pessoal: contas, categorias, transações, transferências entre contas, orçamentos mensais por categoria, transações recorrentes, compras parceladas e importação de extrato em CSV. Cada usuário só enxerga os próprios dados; recurso de outro usuário responde 404, como se não existisse.
 
-O **FinTrack API** é o backend de um sistema completo de controle financeiro pessoal. Ele expõe uma API REST segura que permite ao usuário gerenciar contas bancárias, registrar receitas e despesas, categorizar transações e visualizar relatórios financeiros detalhados.
+A interface em React fica no repositório [fintrack-web](https://github.com/LucasViana130/fintrack-web). Em produção, o frontend roda na Vercel, esta API no Render e o PostgreSQL no Neon — os três em planos gratuitos. Como a instância gratuita do Render hiberna após um período sem uso, a primeira requisição depois de um tempo parado pode levar cerca de um minuto.
 
-> Este projeto é a camada de **backend**. O frontend React que consome esta API está em [fintrack-web](https://github.com/LucasViana130/fintrack-web).
+## Funcionalidades
 
-### Problema que resolve
+- **Contas** — corrente, poupança, dinheiro e cartão de crédito, com saldo calculado a partir das transações e transferências.
+- **Categorias** de receita e despesa, incluindo um conjunto padrão do sistema disponível para todos os usuários.
+- **Transações** com filtros, paginação validada (tamanho máximo de página limitado) e relatórios: resumo mensal, despesas por categoria e evolução do saldo nos últimos 12 meses.
+- **Transferências** entre contas do mesmo usuário, em tabela própria: não entram nos relatórios de receita/despesa, mas contam no saldo das duas contas.
+- **Orçamentos** — limite mensal por categoria de despesa, com gasto do mês, valor restante e percentual consumido calculados na listagem.
+- **Recorrentes** — regras mensais (salário, aluguel, assinaturas) que geram as transações vencidas, inclusive meses atrasados; dia 31 cai para o último dia do mês. Pausar, editar ou excluir a regra não apaga o histórico já gerado.
+- **Parcelamento** — compra dividida de 2 a 48 parcelas a partir do valor total, com divisão exata em centavos; dá para excluir uma parcela ou a compra inteira.
+- **Importação de extrato CSV** — parser próprio para o formato brasileiro (separador `;` ou `,`, valores como `1.234,56` e `(50,00)`, datas em três formatos, arquivo em ISO-8859-1). O fluxo tem prévia que marca cada linha como pronta, duplicada ou com erro, e a confirmação grava tudo numa transação só.
+- **Perfil** — troca de nome e de senha; trocar a senha exige a senha atual e revoga todas as sessões.
 
-A maioria das pessoas não tem visibilidade real sobre para onde vai seu dinheiro. O FinTrack resolve isso oferecendo:
+## Arquitetura
 
-- Controle centralizado de múltiplas contas bancárias
-- Categorização de gastos com categorias padrão + personalizadas
-- Relatórios mensais com total de receitas, despesas e saldo
-- Análise de gastos por categoria com percentuais
-- Evolução financeira dos últimos 12 meses
+```mermaid
+flowchart LR
+    U[Usuário] --> F[React na Vercel]
+    F -->|HTTPS / JSON| R
+    C --> D[(PostgreSQL no Neon)]
 
----
-
-## 🏗️ Arquitetura
-
-```
-Cliente (Frontend / Postman)
-        │
-        ▼
-┌─────────────────────┐
-│  Spring Security    │  ← Valida token JWT em toda requisição
-│  JwtFilter          │
-└────────┬────────────┘
-         │
-         ▼
-┌─────────────────────┐
-│    Controllers      │  ← Recebe HTTP, valida campos (@Valid)
-└────────┬────────────┘
-         │
-         ▼
-┌─────────────────────┐
-│     Services        │  ← Regras de negócio, validações de domínio
-└────────┬────────────┘
-         │
-         ▼
-┌─────────────────────┐
-│    Repositories     │  ← Spring Data JPA + Criteria API
-└────────┬────────────┘
-         │
-         ▼
-┌─────────────────────┐
-│    PostgreSQL       │  ← Tabelas versionadas com Flyway
-└─────────────────────┘
+    subgraph API["API Spring Boot no Render"]
+        direction TB
+        R[RequestIdFilter] --> L[Rate limit de autenticação]
+        L --> J[Autenticação JWT]
+        J --> C[Controllers e services]
+    end
 ```
 
----
+A ordem dos filtros é deliberada: o ID de correlação entra primeiro, para até a resposta de rate limit e o 401 saírem rastreáveis; o rate limit vem antes da autenticação, para a tentativa barrada nem chegar ao BCrypt.
 
-## 🛠️ Stack de tecnologias
+### Modelo de dados
 
-| Tecnologia | Versão | Função |
-|---|---|---|
-| Java | 17 LTS | Linguagem principal |
-| Spring Boot | 3.4.x | Framework web e configuração |
-| Spring Security | 6.4 | Autenticação e autorização |
-| Spring Data JPA | 3.4 | Abstração do banco de dados |
-| PostgreSQL | 16 | Banco de dados relacional |
-| Flyway | 10.x | Versionamento de banco de dados |
-| JWT (auth0) | 4.4 | Tokens de autenticação stateless |
-| MapStruct | 1.6.3 | Conversão Entity ↔ DTO |
-| Lombok | 1.18 | Redução de código boilerplate |
-| Swagger/OpenAPI | 3.0 | Documentação interativa da API |
+O schema é versionado com Flyway (`src/main/resources/db/migration`, V1 a V11) e o Hibernate roda em modo `validate`: ele confere se as entidades batem com o banco, mas nunca altera o schema por conta própria.
 
----
+```mermaid
+erDiagram
+    users ||--o{ accounts : possui
+    users ||--o{ categories : "cria (nulo = padrão do sistema)"
+    users ||--o{ transactions : registra
+    users ||--o{ transfers : faz
+    users ||--o{ budgets : define
+    users ||--o{ recurring_transactions : agenda
+    users ||--o{ refresh_tokens : "sessões"
+    accounts ||--o{ transactions : recebe
+    categories ||--o{ transactions : classifica
+    accounts ||--o{ transfers : origem
+    accounts ||--o{ transfers : destino
+    categories ||--o{ budgets : limita
+    accounts ||--o{ recurring_transactions : recebe
+    categories ||--o{ recurring_transactions : classifica
+    recurring_transactions ||--o{ transactions : gera
 
-## 📋 Endpoints da API
-
-### 🔐 Autenticação (público)
-
-| Método | Endpoint | Descrição |
-|--------|----------|-----------|
-| `POST` | `/api/auth/register` | Cadastrar novo usuário |
-| `POST` | `/api/auth/login` | Login e obtenção dos tokens de acesso e refresh |
-| `POST` | `/api/auth/refresh` | Renovar a sessão com o refresh token (rotação) |
-| `POST` | `/api/auth/logout` | Encerrar a sessão revogando o refresh token |
-
-### 👤 Usuários
-
-| Método | Endpoint | Descrição |
-|--------|----------|-----------|
-| `GET` | `/api/users/me` | Perfil do usuário autenticado |
-| `PUT` | `/api/users/me` | Atualizar nome ou senha |
-
-### 🏦 Contas
-
-| Método | Endpoint | Descrição |
-|--------|----------|-----------|
-| `POST` | `/api/accounts` | Criar conta bancária |
-| `GET` | `/api/accounts` | Listar contas com saldo calculado |
-| `GET` | `/api/accounts/{id}` | Buscar conta por ID |
-| `PUT` | `/api/accounts/{id}` | Editar conta |
-| `DELETE` | `/api/accounts/{id}` | Desativar conta (soft delete) |
-
-### 🏷️ Categorias
-
-| Método | Endpoint | Descrição |
-|--------|----------|-----------|
-| `POST` | `/api/categories` | Criar categoria personalizada |
-| `GET` | `/api/categories` | Listar padrão + personalizadas |
-| `PUT` | `/api/categories/{id}` | Editar categoria |
-| `DELETE` | `/api/categories/{id}` | Desativar categoria |
-
-### 💸 Transações
-
-| Método | Endpoint | Descrição |
-|--------|----------|-----------|
-| `POST` | `/api/transactions` | Registrar receita ou despesa |
-| `GET` | `/api/transactions` | Listar com filtros e paginação |
-| `GET` | `/api/transactions/{id}` | Buscar por ID |
-| `PUT` | `/api/transactions/{id}` | Editar transação |
-| `DELETE` | `/api/transactions/{id}` | Deletar transação |
-
-**Filtros disponíveis:** `startDate`, `endDate`, `type`, `categoryId`, `accountId`, `page`, `size`
-
-### 📊 Relatórios
-
-| Método | Endpoint | Descrição |
-|--------|----------|-----------|
-| `GET` | `/api/reports/monthly-summary` | Resumo mensal (receitas, despesas, saldo) |
-| `GET` | `/api/reports/expenses-by-category` | Gastos agrupados por categoria com % |
-| `GET` | `/api/reports/balance-evolution` | Evolução do saldo nos últimos 12 meses |
-
----
-
-## ⚙️ Como rodar localmente
-
-### Pré-requisitos
-
-- Docker Desktop (ou Docker Engine + Compose) — é só isso para o caminho recomendado
-
-### 1. Clone o repositório
-
-```bash
-git clone https://github.com/LucasViana130/Fintrack.git
-cd Fintrack
+    users {
+        bigint id PK
+        varchar name
+        varchar email UK
+        varchar password "hash BCrypt"
+    }
+    accounts {
+        bigint id PK
+        bigint user_id FK
+        varchar name
+        varchar type "CHECKING, SAVINGS, CASH, CREDIT"
+        boolean active
+    }
+    categories {
+        bigint id PK
+        bigint user_id FK "nulo nas padrão"
+        varchar name
+        varchar type "INCOME ou EXPENSE"
+        varchar color
+        boolean active
+    }
+    transactions {
+        bigint id PK
+        bigint user_id FK
+        bigint account_id FK
+        bigint category_id FK
+        varchar type "INCOME ou EXPENSE"
+        numeric amount
+        varchar description
+        date date
+        bigint recurring_id FK "nulo se avulsa"
+        varchar reference_month "yyyy-MM, único por regra"
+        varchar installment_group_id "nulo se não parcelada"
+        int installment_number
+        int installment_total
+    }
+    transfers {
+        bigint id PK
+        bigint user_id FK
+        bigint from_account_id FK
+        bigint to_account_id FK
+        numeric amount "maior que zero"
+        date date
+    }
+    budgets {
+        bigint id PK
+        bigint user_id FK
+        bigint category_id FK
+        numeric monthly_limit "único por usuário e categoria"
+    }
+    recurring_transactions {
+        bigint id PK
+        bigint user_id FK
+        bigint account_id FK
+        bigint category_id FK
+        varchar type
+        numeric amount
+        int day_of_month "1 a 31"
+        boolean active
+        varchar start_month "yyyy-MM"
+    }
+    refresh_tokens {
+        bigint id PK
+        bigint user_id FK
+        varchar token_hash UK "SHA-256, nunca o token"
+        varchar family_id "uma família por sessão"
+        timestamp expires_at
+        timestamp revoked_at "nulo enquanto válido"
+    }
 ```
 
-### 2. Configure as variáveis de ambiente
+## Como rodar
+
+### Com Docker Compose (banco + API)
+
+Pré-requisito: Docker com Compose.
 
 ```bash
 cp .env.example .env
-```
-
-Os valores do exemplo já funcionam para desenvolvimento local. O `.env` nunca é commitado; para gerar um `JWT_SECRET` próprio: `openssl rand -base64 48`.
-
-### 3. Suba banco e API
-
-```bash
 docker compose up --build
 ```
 
-Isso levanta o PostgreSQL 16 e a API (perfil `dev`). O Flyway cria as tabelas e as categorias padrão na primeira execução. Para parar: `Ctrl+C` e depois `docker compose down` (os dados ficam no volume; `down -v` apaga tudo).
+A API sobe em `http://localhost:8080` no perfil `dev`, com Swagger em `http://localhost:8080/swagger-ui.html`. O `JWT_SECRET` é obrigatório: sem ele no `.env`, o Compose recusa subir a API em vez de assinar tokens com um segredo conhecido. O `.env.example` já traz um valor descartável para desenvolvimento local. O frontend não entra no Compose de propósito — ele roda com `npm run dev` no repositório dele, que é o fluxo real de quem mexe na tela.
 
-### 4. Acesse
+### Sem Docker
 
-- API: `http://localhost:8080`
-- Swagger UI: `http://localhost:8080/swagger-ui.html`
-
-O frontend roda separado, com `npm run dev`, no repositório [fintrack-web](https://github.com/LucasViana130/fintrack-web).
-
-> Sem Docker, também dá para rodar com Java 17 e um PostgreSQL local: defina as variáveis do `.env.example` no ambiente e rode `./mvnw spring-boot:run`. Em produção usa-se o perfil `prod` (`SPRING_PROFILES_ACTIVE=prod`), que desliga o Swagger e exige os segredos pelo ambiente.
----
-
-## ❤️ Saúde da API
-
-Endpoints operacionais públicos (sem autenticação), via Spring Boot Actuator. Só estes dois são expostos — os demais endpoints do Actuator ficam desligados:
-
-| Endpoint | O que responde |
-|----------|----------------|
-| `GET /actuator/health` | Status geral da API e do banco: `{"status":"UP"}` |
-| `GET /actuator/health/liveness` | O processo está vivo |
-| `GET /actuator/health/readiness` | Pronto para receber tráfego (inclui a conexão com o banco) |
-| `GET /actuator/info` | Nome e descrição da aplicação |
+Pré-requisitos: Java 17 e um PostgreSQL acessível.
 
 ```bash
-curl http://localhost:8080/actuator/health
-# {"status":"UP"}
+export DB_HOST=localhost DB_NAME=fintrack DB_USER=postgres DB_PASSWORD=postgres
+export JWT_SECRET=$(openssl rand -base64 48)
+export SPRING_PROFILES_ACTIVE=dev
+./mvnw spring-boot:run
 ```
 
-Em produção a resposta é só o status, sem detalhes internos. No perfil `dev`, o health mostra os componentes (banco, disco etc.) para ajudar a depurar.
+As migrations do Flyway rodam na subida e criam o schema.
 
-### Logs e ID de correlação
+### Perfis
 
-Toda requisição ganha um ID de correlação: ele volta no cabeçalho `X-Request-Id` da resposta, aparece no corpo dos erros (campo `requestId`) e em cada linha de log gerada durante a requisição. Se algo der errado, informar esse ID basta para achar a requisição exata no log. Quem chama pode mandar o próprio `X-Request-Id` (letras, dígitos e hífen, até 64 caracteres) e ele é reaproveitado; fora desse formato, a API gera um UUID novo. Cada requisição também deixa uma linha de resumo no log com método, caminho, status e duração — sem query string, corpo ou cabeçalhos. Em produção (perfil `prod`) o log sai em JSON estruturado no formato ECS, com o `requestId` como campo pesquisável; localmente continua em texto legível, com o ID entre colchetes.
+| Perfil | Uso | Diferenças |
+| --- | --- | --- |
+| `dev` | Desenvolvimento local | Swagger aberto, SQL no log, detalhes no health check |
+| `prod` | Deploy | Sem Swagger, sem SQL no log, log em JSON, segredos sem valor padrão (faltou variável, a aplicação não sobe) |
+| nenhum | Comportamento comum | Só o `application.yml`; é assim que o CI de E2E sobe a API |
 
----
+Não existe perfil padrão de propósito: se um deploy esquecer de declarar o perfil, ele não cai silenciosamente nas configurações de desenvolvimento.
 
-## 🔐 Segurança
+### Variáveis de ambiente
 
-- **Autenticação JWT stateless** — token de acesso curto (15 min) assinado com HMAC256
-- **Refresh token com rotação** — token opaco de 7 dias, guardado no banco só como hash SHA-256, rotacionado a cada uso; reuso de um token já rotacionado revoga a sessão inteira (sinal de roubo), e logout e troca de senha revogam as sessões
-- **Senhas com BCrypt** — nunca armazenadas em texto puro
-- **Isolamento de dados** — cada usuário acessa apenas seus próprios recursos
-- **404 para recursos alheios** — nunca confirmamos a existência de dados de outros usuários (segurança OWASP)
-- **CORS configurado** — apenas origens autorizadas podem consumir a API
-- **Rate limit na autenticação** — login e cadastro têm teto de tentativas por IP (padrão: 40 logins e 30 cadastros a cada 5 minutos, contando sucesso e falha); acima disso a API responde `429` com `Retry-After`, sem nem conferir a senha. Ajustável pelas variáveis `AUTH_RATE_LIMIT_LOGIN_MAX`, `AUTH_RATE_LIMIT_REGISTER_MAX` e `AUTH_RATE_LIMIT_WINDOW_MINUTES`
+| Variável | Obrigatória | Padrão | Descrição |
+| --- | --- | --- | --- |
+| `JWT_SECRET` | Sim | — | Segredo que assina os tokens; mínimo de 32 caracteres, senão a aplicação recusa subir |
+| `DB_HOST` | Em `prod` | `localhost` | Host do PostgreSQL |
+| `DB_PORT` | Não | `5432` | Porta do PostgreSQL |
+| `DB_NAME` | Em `prod` | `fintrack` | Nome do banco |
+| `DB_USER` | Em `prod` | `postgres` | Usuário do banco |
+| `DB_PASSWORD` | Em `prod` | `postgres` (só local) | Senha do banco |
+| `DB_SSLMODE` | Não | `require` em `prod` | Modo SSL da conexão em produção |
+| `JWT_EXPIRATION` | Não | `900000` | Validade do token de acesso, em milissegundos (15 minutos) |
+| `JWT_REFRESH_EXPIRATION` | Não | `604800000` | Validade do refresh token, em milissegundos (7 dias) |
+| `CORS_ALLOWED_ORIGINS` | Não | `http://localhost:5173` e o site em produção | Origens aceitas pelo navegador, separadas por vírgula |
+| `APP_TIMEZONE` | Não | `America/Sao_Paulo` | Fuso usado nos relatórios e nas datas do dia a dia |
+| `AUTH_RATE_LIMIT_LOGIN_MAX` | Não | `40` | Tentativas de login por IP na janela |
+| `AUTH_RATE_LIMIT_REGISTER_MAX` | Não | `30` | Tentativas de cadastro por IP na janela |
+| `AUTH_RATE_LIMIT_REFRESH_MAX` | Não | `60` | Renovações de sessão por IP na janela |
+| `AUTH_RATE_LIMIT_WINDOW_MINUTES` | Não | `5` | Janela do rate limit, em minutos |
+| `SPRING_PROFILES_ACTIVE` | Não | — | `dev` localmente, `prod` no deploy |
+| `PORT` | Não | `8080` | Porta HTTP (o Render injeta a dele) |
 
----
+O `.env.example` documenta as variáveis do Compose (`DB_PORT` e `API_PORT` também controlam as portas expostas na máquina).
 
-## 🗄️ Banco de dados
+## Endpoints principais
 
-### Migrations Flyway
+Todos os endpoints de `/api` exigem `Authorization: Bearer <token>`, exceto cadastro, login, refresh e logout. Erros seguem um formato único em JSON, com mensagem em português e o `requestId` da requisição.
 
-| Migration | Descrição |
-|-----------|-----------|
-| `V1__create_users.sql` | Tabela de usuários |
-| `V2__create_accounts.sql` | Tabela de contas financeiras |
-| `V3__create_categories.sql` | Tabela de categorias |
-| `V4__create_transactions.sql` | Tabela de transações |
-| `V5__seed_default_categories.sql` | 14 categorias padrão do sistema |
+| Método e rota | Descrição |
+| --- | --- |
+| `POST /api/auth/register` | Cadastro |
+| `POST /api/auth/login` | Login; devolve token de acesso e refresh token |
+| `POST /api/auth/refresh` | Rotaciona o refresh token e devolve um par novo |
+| `POST /api/auth/logout` | Revoga a sessão do refresh token apresentado |
+| `GET` / `PUT /api/users/me` | Perfil do usuário logado |
+| `POST` `GET` `PUT` `DELETE /api/accounts` | CRUD de contas (listagem já traz o saldo) |
+| `POST` `GET` `PUT` `DELETE /api/categories` | CRUD de categorias |
+| `POST` `GET` `PUT` `DELETE /api/transactions` | CRUD de transações, com filtros e paginação |
+| `POST /api/transactions/installments` | Cria uma compra parcelada |
+| `DELETE /api/transactions/installments/{groupId}` | Exclui a compra parcelada inteira |
+| `POST /api/transactions/import/preview` | Prévia da importação de extrato CSV |
+| `POST /api/transactions/import` | Confirma a importação |
+| `POST` `GET` `PUT` `DELETE /api/transfers` | CRUD de transferências |
+| `POST` `GET` `PUT` `DELETE /api/budgets` | Orçamentos por categoria |
+| `POST` `GET` `PUT` `DELETE /api/recurring-transactions` | Regras de transações recorrentes |
+| `GET /api/reports/monthly-summary` | Resumo do mês |
+| `GET /api/reports/expenses-by-category` | Despesas agrupadas por categoria |
+| `GET /api/reports/balance-evolution` | Evolução do saldo em 12 meses |
+| `GET /actuator/health` | Saúde da aplicação (público, sem detalhes) |
+| `GET /actuator/health/readiness` | Pronto para tráfego, incluindo o banco |
+| `GET /actuator/health/liveness` | Processo vivo |
+| `GET /actuator/info` | Nome e descrição da aplicação |
 
-> ⚠️ Nunca edite uma migration já executada. Para alterações, crie uma nova: `V6__descricao.sql`
+A documentação interativa completa (Swagger) fica disponível no perfil `dev`.
 
----
+## Segurança
 
-## 📁 Estrutura de pastas
+- **Sessão em duas camadas.** O token de acesso é um JWT de 15 minutos — curto porque JWT não pode ser revogado. Quem mantém a sessão é o refresh token: opaco, de 7 dias, guardado no banco só como hash SHA-256 e rotacionado a cada uso. Se um refresh já rotacionado reaparecer, é sinal de roubo: a família inteira daquela sessão é revogada, inclusive o token mais novo. Logout revoga a sessão e troca de senha revoga todas.
+- **Rate limit por IP** no login (40), cadastro (30) e refresh (60) a cada 5 minutos, contando sucesso e falha. Estourou, responde 429 com `Retry-After` antes de qualquer verificação de senha. Os padrões são generosos porque a suíte E2E cria dezenas de usuários do mesmo IP em menos de um minuto; apertar em produção é só definir as variáveis.
+- **Senhas** com hash BCrypt. Trocar a senha exige a senha atual.
+- **Isolamento entre usuários**: toda consulta é filtrada pelo dono e recurso alheio responde 404.
+- **Erros sem vazamento**: a resposta de erro nunca inclui stack trace nem detalhe interno, e o health público mostra só o status geral.
+
+## Observabilidade
+
+- **Health check** do Actuator com grupos separados: `readiness` inclui a conexão com o banco (é ele que o smoke test do CI consulta) e `liveness` olha só o processo. Só `health` e `info` são expostos; o restante do Actuator não responde pela web.
+- **ID de correlação**: toda requisição ganha um `X-Request-Id` — o do cliente, se vier em formato seguro, ou um UUID novo. Ele aparece no cabeçalho da resposta, no corpo dos erros e em cada linha de log da requisição.
+- **Logs**: uma linha por requisição com método, caminho (sem query string), status e duração — nunca corpo, senha ou token. Localmente o formato é texto legível; em produção, JSON estruturado (ECS), com o `requestId` como campo pesquisável.
+
+## Testes e CI
+
+```bash
+./mvnw test     # testes unitários
+./mvnw verify   # unitários + integração (Testcontainers) + cobertura JaCoCo
+```
+
+São 156 testes unitários cobrindo services, parser de CSV, filtros de segurança e observabilidade, com relógio injetável nos testes que dependem de data. Os testes de integração sobem um PostgreSQL real via Testcontainers e validam a aplicação inteira, incluindo as migrations. O relatório de cobertura do JaCoCo sai em `target/site/jacoco`.
+
+O CI (GitHub Actions) roda a cada push e pull request com três jobs: testes unitários e de integração, build da imagem Docker e um smoke test que sobe o `docker-compose` de verdade e espera o readiness responder. O deploy no Render é automático a cada push na `main`.
+
+## Decisões técnicas
+
+**Recorrentes geradas na leitura, sem agendador.** A instância gratuita do Render hiberna sem uso, então um job diário agendado simplesmente não rodaria em muitos dias. Em vez disso, a geração é preguiçosa e idempotente: ao listar transações ou regras, a API gera todas as ocorrências vencidas que ainda faltam, com uma trava única no banco por regra e mês de referência para nunca duplicar. O custo é uma verificação a mais na listagem; o ganho é que funciona igual com a instância acordando uma vez por semana.
+
+**Refresh token opaco com hash e família.** Guardar o token em texto puro no banco transformaria um vazamento do banco em sessões roubadas prontas para uso; por isso só o hash SHA-256 é persistido. Cada login cria uma família de tokens, a rotação revoga o anterior dentro da mesma família e o reuso de um token revogado derruba a família toda — é assim que o roubo de um refresh vira, no máximo, uma sessão encerrada.
+
+**Rate limit em memória.** Para uma única instância, um contador em memória com janela deslizante resolve sem biblioteca nova nem infraestrutura extra. A limitação é conhecida e documentada no código: com várias instâncias, o limite efetivo multiplica pelo número delas, e aí o caminho seria um armazenamento compartilhado.
+
+**Parser de CSV próprio.** Extrato de banco brasileiro tem particularidades que bibliotecas genéricas tratam mal: separador `;`, valores com ponto de milhar e vírgula decimal, negativo entre parênteses, arquivo em ISO-8859-1. O parser foi escrito para esse formato, com limites de tamanho e de linhas, e cada linha inválida vira um erro na prévia em vez de derrubar o arquivo inteiro.
+
+**Saldo calculado, sem campo próprio.** Não existe coluna de saldo: ele é derivado das transações e transferências da conta numa consulta agregada. Um campo de saldo gravado seria mais rápido de ler, mas criaria uma segunda fonte de verdade para manter consistente a cada edição e exclusão. Para o volume de um controle pessoal, calcular na leitura é simples e sempre correto. Parcelas futuras já contam no saldo, como no limite de um cartão; nos relatórios, cada parcela entra no seu mês.
+
+**Schema versionado com Flyway.** Toda mudança de banco é uma migration numerada e imutável; o Hibernate só valida. Isso torna o estado do banco reproduzível em qualquer ambiente e o histórico do schema legível no repositório.
+
+**Tipo de conta e categoria imutável.** Depois de criada, uma conta não muda de tipo (corrente para cartão, por exemplo) e uma categoria não muda de receita para despesa. Permitir a troca reescreveria o significado de todo o histórico ligado a ela; quem precisa de outro tipo cria uma nova.
+
+## Estrutura
 
 ```
-src/main/java/com/projeto/fintrack/
-├── config/           → SecurityConfig, CorsConfig, OpenApiConfig
-├── controller/       → 6 controllers REST
-├── service/          → 7 services com regras de negócio
-├── repository/       → 4 repositories + TransactionSpec
-├── domain/
-│   ├── entity/       → User, Account, Category, Transaction
-│   ├── enums/        → AccountType, TransactionType
-│   └── exception/    → Exceções de domínio customizadas
-├── DTO/
-│   ├── request/      → DTOs de entrada com validações
-│   └── response/     → DTOs de saída
-├── mapper/           → MapStruct (4 mappers)
-├── security/         → JwtFilter, UserDetailsService
-└── handler/          → GlobalExceptionHandler, ErrorResponse
+src/main/java/com/projeto/fintrack
+├── config         configuração (segurança, CORS, relógio)
+├── controller     endpoints REST
+├── domain         entidades, enums e exceções de domínio
+├── dto            objetos de requisição e resposta
+├── handler        tratamento central de erros
+├── mapper         conversão entidade ↔ DTO (MapStruct)
+├── observability  filtro de ID de correlação
+├── repository     consultas JPA
+├── security       filtro JWT e rate limit de autenticação
+└── service        regras de negócio
+
+src/main/resources
+├── application*.yml   configuração comum e por perfil
+└── db/migration      migrations do Flyway (V1 a V11)
 ```
-
----
-
-## 🚀 Deploy
-
-O backend está hospedado no **Railway** com PostgreSQL gerenciado.
-
-**Variáveis de ambiente necessárias:**
-
-| Variável | Descrição |
-|----------|-----------|
-| `DB_HOST` | Host do PostgreSQL |
-| `DB_PORT` | Porta (5432) |
-| `DB_NAME` | Nome do banco |
-| `DB_USER` | Usuário do banco |
-| `DB_PASSWORD` | Senha do banco |
-| `JWT_SECRET` | Secret para assinar tokens |
-| `JWT_EXPIRATION` | Expiração do token de acesso em ms (900000 = 15 min) |
-| `JWT_REFRESH_EXPIRATION` | Expiração do refresh token em ms (604800000 = 7 dias) |
-
----
-
-<div align="center">
-
-**[🌐 API em produção](https://fintrack-production-39f1.up.railway.app/swagger-ui.html)** •
-**[💻 Ver o Frontend](https://github.com/LucasViana130/fintrack-web)**
-
-</div>
