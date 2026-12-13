@@ -6,6 +6,7 @@ import com.projeto.fintrack.dto.request.TransactionFilterRequest;
 import com.projeto.fintrack.dto.request.TransactionRequest;
 import com.projeto.fintrack.dto.response.ImportPreviewResponse;
 import com.projeto.fintrack.dto.response.ImportResultResponse;
+import com.projeto.fintrack.dto.response.PageResponse;
 import com.projeto.fintrack.dto.response.TransactionResponse;
 import com.projeto.fintrack.service.TransactionImportService;
 import com.projeto.fintrack.service.TransactionService;
@@ -14,7 +15,6 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
@@ -42,7 +42,7 @@ public class TransactionController {
     @GetMapping
     @Operation(summary = "Listar transações com filtros e paginação",
             description = "Parâmetros: startDate, endDate, type, categoryId, accountId, page, size")
-    public Page<TransactionResponse> listWithFilters(@Valid @ModelAttribute TransactionFilterRequest filter) {
+    public PageResponse<TransactionResponse> listWithFilters(@Valid @ModelAttribute TransactionFilterRequest filter) {
         return transactionService.listWithFilters(filter);
     }
 

@@ -29,6 +29,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 /**
  * Testes unitários do {@link UserService}.
@@ -85,6 +86,20 @@ class UserServiceTest {
                 .willReturn(Optional.of(user));
 
         assertThat(service.getAuthenticatedUser()).isEqualTo(user);
+    }
+
+    @Test
+    @DisplayName("principal já é o usuário: devolve sem consultar o banco de novo")
+    void getAuthenticatedUser_principalIsUser_returnsWithoutQuery() {
+        // É assim que o filtro JWT monta a autenticação de verdade: o
+        // principal é a entidade User que ele já buscou para validar
+        // o token. Os services de domínio não podem pagar uma segunda
+        // consulta idêntica por requisição.
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(user, null, List.of()));
+
+        assertThat(service.getAuthenticatedUser()).isSameAs(user);
+        verifyNoInteractions(userRepository);
     }
 
     @Test

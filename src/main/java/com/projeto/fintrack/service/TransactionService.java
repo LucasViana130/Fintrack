@@ -10,6 +10,7 @@ import com.projeto.fintrack.domain.enums.TransactionType;
 import com.projeto.fintrack.dto.request.InstallmentRequest;
 import com.projeto.fintrack.dto.request.TransactionFilterRequest;
 import com.projeto.fintrack.dto.request.TransactionRequest;
+import com.projeto.fintrack.dto.response.PageResponse;
 import com.projeto.fintrack.dto.response.TransactionResponse;
 import com.projeto.fintrack.mapper.TransactionMapper;
 import com.projeto.fintrack.repository.AccountRepository;
@@ -17,7 +18,6 @@ import com.projeto.fintrack.repository.CategoryRepository;
 import com.projeto.fintrack.repository.TransactionRepository;
 import com.projeto.fintrack.repository.spec.TransactionSpec;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
@@ -67,7 +67,7 @@ public class TransactionService {
     // RecurringTransactionService para o porquê de não haver
     // agendador).
     @Transactional
-    public Page<TransactionResponse> listWithFilters(TransactionFilterRequest filter) {
+    public PageResponse<TransactionResponse> listWithFilters(TransactionFilterRequest filter) {
         User user = userService.getAuthenticatedUser();
         recurringTransactionService.generateDue(user);
 
@@ -77,7 +77,10 @@ public class TransactionService {
                 Sort.by(Sort.Direction.DESC, "date", "createdAt", "id")
         );
 
-        return transactionRepository.findAll(
+        // Devolve o envelope próprio da API, não o PageImpl do
+        // Spring Data: o JSON dele é detalhe interno e instável
+        // entre versões (ver PageResponse).
+        return PageResponse.from(transactionRepository.findAll(
                 TransactionSpec.filter(
                         user.getId(),
                         filter.startDate(),
@@ -87,7 +90,7 @@ public class TransactionService {
                         filter.accountId()
                 ),
                 pageable
-        ).map(transactionMapper::toResponse);
+        ).map(transactionMapper::toResponse));
     }
 
     @Transactional(readOnly = true)

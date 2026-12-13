@@ -309,9 +309,17 @@ class TransactionServiceTest {
                 .willReturn(page);
         given(transactionMapper.toResponse(existing)).willReturn(response(99L));
 
-        Page<TransactionResponse> result = service.listWithFilters(filter);
+        var result = service.listWithFilters(filter);
 
-        assertThat(result.getContent()).hasSize(1);
+        // O envelope próprio carrega o conteúdo e os metadados que o
+        // frontend lê (content e totalPages), sem expor o PageImpl.
+        assertThat(result.content()).hasSize(1);
+        assertThat(result.page()).isZero();
+        assertThat(result.number()).isZero();
+        assertThat(result.totalElements()).isEqualTo(1);
+        assertThat(result.totalPages()).isEqualTo(1);
+        assertThat(result.first()).isTrue();
+        assertThat(result.last()).isTrue();
         // Captura a paginação enviada ao repositório para provar os padrões
         // e a ordenação estável (data, criação e id, tudo decrescente).
         ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);

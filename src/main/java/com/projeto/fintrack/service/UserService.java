@@ -23,12 +23,20 @@ public class UserService {
     private final RefreshTokenService refreshTokenService;
 
     public UserResponse getProfile() {
-        return userMapper.toResponse(getAuthenticatedUser());
+        // Perfil é o dado em si: busca a versão atual do banco em vez
+        // de confiar na cópia que veio no principal (ver
+        // getAuthenticatedUser). É uma consulta só nesta tela, não em
+        // toda requisição.
+        return userMapper.toResponse(loadCurrentUser());
     }
 
     @Transactional
     public UserResponse update(UpdateUserRequest request) {
-        User user = getAuthenticatedUser();
+        // Aqui a entidade precisa estar gerenciada pelo JPA e com a
+        // senha atual do banco: a cópia do principal está detached
+        // (fora de transação) e poderia estar velha. Por isso este
+        // fluxo, e só ele, relê o usuário.
+        User user = loadCurrentUser();
 
         if (request.name() != null && !request.name().isBlank()) {
             user.setName(request.name());
@@ -59,9 +67,45 @@ public class UserService {
         return userMapper.toResponse(userRepository.save(user));
     }
 
+    /**
+     * Usuário da requisição, sem ir ao banco de novo.
+     *
+     * <p>O filtro JWT já buscou o usuário para validar o token e
+     * guardou a entidade {@link User} como principal da autenticação.
+     * Antes, cada service chamava este método e ele fazia um segundo
+     * {@code findByEmail} idêntico — duas consultas por requisição
+     * para o mesmo registro. Agora devolvemos o principal direto.
+     *
+     * <p>Cuidado ao usar: essa entidade está <em>detached</em> (foi
+     * lida fora da transação do service). Ela serve para o que os
+     * services de domínio precisam — o {@code id} nas consultas e
+     * como chave estrangeira ao criar registros novos (as associações
+     * não têm cascade, então o JPA só usa o id). Não altere campos
+     * dela esperando persistência: quem precisa do usuário atual e
+     * gerenciado (perfil, troca de senha) usa {@link #loadCurrentUser}.
+     */
     public User getAuthenticatedUser() {
-        String email = SecurityContextHolder.getContext().getAuthentication().getName();
+        var authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication != null && authentication.getPrincipal() instanceof User user) {
+            return user;
+        }
+        // Autenticação montada de outro jeito (principal só com o
+        // e-mail, como em testes): cai para a busca antiga.
+        String email = authentication != null ? authentication.getName() : null;
         return userRepository.findByEmail(email)
                 .orElseThrow(() -> new ResourceNotFoundException("Usuário", 0L));
+    }
+
+    /**
+     * Relê o usuário autenticado do banco, gerenciado pelo JPA.
+     * Reservado aos fluxos que mostram ou alteram o próprio usuário.
+     */
+    private User loadCurrentUser() {
+        var authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication != null && authentication.getPrincipal() instanceof User principal) {
+            return userRepository.findById(principal.getId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Usuário", principal.getId()));
+        }
+        return getAuthenticatedUser();
     }
 }
