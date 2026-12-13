@@ -18,7 +18,7 @@ Backend de um sistema de controle financeiro pessoal.
 
 ## Sobre
 
-API REST em Spring Boot que concentra as regras de um controle financeiro pessoal: contas, categorias, transações, transferências entre contas, orçamentos mensais por categoria, transações recorrentes, compras parceladas e importação de extrato em CSV. Cada usuário só enxerga os próprios dados; recurso de outro usuário responde 404, como se não existisse.
+API REST em Spring Boot que concentra as regras de um controle financeiro pessoal: contas, categorias, transações, transferências entre contas, orçamentos mensais por categoria, metas de economia, transações recorrentes, compras parceladas e importação de extrato em CSV. Cada usuário só enxerga os próprios dados; recurso de outro usuário responde 404, como se não existisse.
 
 A interface em React fica no repositório [fintrack-web](https://github.com/LucasViana130/fintrack-web). Em produção, o frontend roda na Vercel, esta API no Render e o PostgreSQL no Neon — os três em planos gratuitos. Como a instância gratuita do Render hiberna após um período sem uso, a primeira requisição depois de um tempo parado pode levar cerca de um minuto.
 
@@ -29,6 +29,7 @@ A interface em React fica no repositório [fintrack-web](https://github.com/Luca
 - **Transações** com filtros, paginação validada (tamanho máximo de página limitado) e relatórios: resumo mensal, despesas por categoria e evolução do saldo nos últimos 12 meses.
 - **Transferências** entre contas do mesmo usuário, em tabela própria: não entram nos relatórios de receita/despesa, mas contam no saldo das duas contas.
 - **Orçamentos** — limite mensal por categoria de despesa, com gasto do mês, valor restante e percentual consumido calculados na listagem.
+- **Metas de economia** — objetivo com valor alvo, quanto já foi guardado e prazo opcional; a listagem calcula progresso, restante e aporte mensal sugerido para chegar lá no prazo. Aporte positivo guarda e negativo retira, sem deixar o guardado abaixo de zero; aportar não mexe no saldo das contas nem nos relatórios.
 - **Recorrentes** — regras mensais (salário, aluguel, assinaturas) que geram as transações vencidas, inclusive meses atrasados; dia 31 cai para o último dia do mês. Pausar, editar ou excluir a regra não apaga o histórico já gerado.
 - **Parcelamento** — compra dividida de 2 a 48 parcelas a partir do valor total, com divisão exata em centavos; dá para excluir uma parcela ou a compra inteira.
 - **Importação de extrato CSV** — parser próprio para o formato brasileiro (separador `;` ou `,`, valores como `1.234,56` e `(50,00)`, datas em três formatos, arquivo em ISO-8859-1). O fluxo tem prévia que marca cada linha como pronta, duplicada ou com erro, e a confirmação grava tudo numa transação só.
@@ -54,7 +55,7 @@ A ordem dos filtros é deliberada: o ID de correlação entra primeiro, para at�
 
 ### Modelo de dados
 
-O schema é versionado com Flyway (`src/main/resources/db/migration`, V1 a V11) e o Hibernate roda em modo `validate`: ele confere se as entidades batem com o banco, mas nunca altera o schema por conta própria.
+O schema é versionado com Flyway (`src/main/resources/db/migration`, V1 a V12) e o Hibernate roda em modo `validate`: ele confere se as entidades batem com o banco, mas nunca altera o schema por conta própria.
 
 ```mermaid
 erDiagram
@@ -63,6 +64,7 @@ erDiagram
     users ||--o{ transactions : registra
     users ||--o{ transfers : faz
     users ||--o{ budgets : define
+    users ||--o{ savings_goals : "guarda para"
     users ||--o{ recurring_transactions : agenda
     users ||--o{ refresh_tokens : "sessões"
     accounts ||--o{ transactions : recebe
@@ -123,6 +125,14 @@ erDiagram
         bigint user_id FK
         bigint category_id FK
         numeric monthly_limit "único por usuário e categoria"
+    }
+    savings_goals {
+        bigint id PK
+        bigint user_id FK
+        varchar name
+        numeric target_amount "maior que zero"
+        numeric current_amount "nunca negativo"
+        date target_date "opcional"
     }
     recurring_transactions {
         bigint id PK
@@ -227,6 +237,8 @@ Todos os endpoints de `/api` exigem `Authorization: Bearer <token>`, exceto cada
 | `POST /api/transactions/import` | Confirma a importação |
 | `POST` `GET` `PUT` `DELETE /api/transfers` | CRUD de transferências |
 | `POST` `GET` `PUT` `DELETE /api/budgets` | Orçamentos por categoria |
+| `POST` `GET` `PUT` `DELETE /api/savings-goals` | Metas de economia com progresso e aporte mensal sugerido |
+| `POST /api/savings-goals/{id}/deposits` | Aporta (positivo) ou retira (negativo) valor de uma meta |
 | `POST` `GET` `PUT` `DELETE /api/recurring-transactions` | Regras de transações recorrentes |
 | `GET /api/reports/monthly-summary` | Resumo do mês |
 | `GET /api/reports/expenses-by-category` | Despesas agrupadas por categoria |
@@ -259,7 +271,7 @@ A documentação interativa completa (Swagger) fica disponível no perfil `dev`.
 ./mvnw verify   # unitários + integração (Testcontainers) + cobertura JaCoCo
 ```
 
-São 170 testes unitários cobrindo services, parser de CSV, filtros de segurança e observabilidade, com relógio injetável nos testes que dependem de data. Os testes de integração sobem um PostgreSQL real via Testcontainers e validam a aplicação inteira, incluindo as migrations. O relatório de cobertura do JaCoCo sai em `target/site/jacoco`.
+São 188 testes unitários cobrindo services, parser de CSV, filtros de segurança e observabilidade, com relógio injetável nos testes que dependem de data. Os testes de integração sobem um PostgreSQL real via Testcontainers e validam a aplicação inteira, incluindo as migrations. O relatório de cobertura do JaCoCo sai em `target/site/jacoco`.
 
 O CI (GitHub Actions) roda a cada push e pull request com três jobs: testes unitários e de integração, build da imagem Docker e um smoke test que sobe o `docker-compose` de verdade e espera o readiness responder. O deploy no Render é automático a cada push na `main`.
 
@@ -296,5 +308,5 @@ src/main/java/com/projeto/fintrack
 
 src/main/resources
 ├── application*.yml   configuração comum e por perfil
-└── db/migration      migrations do Flyway (V1 a V11)
+└── db/migration      migrations do Flyway (V1 a V12)
 ```

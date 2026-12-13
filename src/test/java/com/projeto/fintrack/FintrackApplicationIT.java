@@ -32,12 +32,12 @@ class FintrackApplicationIT extends AbstractApiIT {
         // subiu (beans, security, JPA e datasource do container).
 
         // flyway_schema_history registra uma linha por migration aplicada.
-        // São 11 migrations versionadas hoje (V1 a V11), todas com sucesso.
+        // São 12 migrations versionadas hoje (V1 a V12), todas com sucesso.
         Integer appliedMigrations = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM flyway_schema_history "
                         + "WHERE success = true AND version IS NOT NULL",
                 Integer.class);
-        assertThat(appliedMigrations).isEqualTo(11);
+        assertThat(appliedMigrations).isEqualTo(12);
 
         // Categorias padrão são as sem dono (user_id nulo), criadas pela
         // migration V5: 5 de receita + 9 de despesa = 14.

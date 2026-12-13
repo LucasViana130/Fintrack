@@ -3,6 +3,7 @@ package com.projeto.fintrack.support;
 import com.projeto.fintrack.domain.entity.Account;
 import com.projeto.fintrack.domain.entity.Budget;
 import com.projeto.fintrack.domain.entity.RecurringTransaction;
+import com.projeto.fintrack.domain.entity.SavingsGoal;
 import com.projeto.fintrack.domain.entity.Category;
 import com.projeto.fintrack.domain.entity.Transaction;
 import com.projeto.fintrack.domain.entity.Transfer;
@@ -12,6 +13,7 @@ import com.projeto.fintrack.domain.enums.TransactionType;
 import com.projeto.fintrack.dto.request.AccountRequest;
 import com.projeto.fintrack.dto.request.BudgetRequest;
 import com.projeto.fintrack.dto.request.RecurringTransactionRequest;
+import com.projeto.fintrack.dto.request.SavingsGoalRequest;
 import com.projeto.fintrack.dto.request.CategoryRequest;
 import com.projeto.fintrack.dto.request.InstallmentRequest;
 import com.projeto.fintrack.dto.request.TransactionRequest;
@@ -174,6 +176,22 @@ public final class TestFixtures {
     public static RecurringTransactionRequest recurringRequest(Long accountId, Long categoryId) {
         return new RecurringTransactionRequest(accountId, categoryId, TransactionType.EXPENSE,
                 new BigDecimal("100.00"), "Assinatura", 10, null, null);
+    }
+
+    /** Meta de economia válida: R$ 80 mil de alvo, R$ 60 mil guardados, sem prazo. */
+    public static SavingsGoal savingsGoal(User user) {
+        return SavingsGoal.builder()
+                .user(user)
+                .name("Entrada da casa")
+                .targetAmount(new BigDecimal("80000.00"))
+                .currentAmount(new BigDecimal("60000.00"))
+                .build();
+    }
+
+    /** Requisição válida para criar a meta padrão acima. */
+    public static SavingsGoalRequest savingsGoalRequest() {
+        return new SavingsGoalRequest("Entrada da casa",
+                new BigDecimal("80000.00"), new BigDecimal("60000.00"), null);
     }
 
     /** Requisição válida para criar uma conta. */
