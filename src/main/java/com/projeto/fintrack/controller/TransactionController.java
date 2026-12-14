@@ -8,6 +8,7 @@ import com.projeto.fintrack.dto.response.ImportPreviewResponse;
 import com.projeto.fintrack.dto.response.ImportResultResponse;
 import com.projeto.fintrack.dto.response.PageResponse;
 import com.projeto.fintrack.dto.response.TransactionResponse;
+import com.projeto.fintrack.service.TransactionExportService;
 import com.projeto.fintrack.service.TransactionImportService;
 import com.projeto.fintrack.service.TransactionService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -15,8 +16,11 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -31,6 +35,7 @@ public class TransactionController {
 
     private final TransactionService transactionService;
     private final TransactionImportService transactionImportService;
+    private final TransactionExportService transactionExportService;
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
@@ -44,6 +49,27 @@ public class TransactionController {
             description = "Parâmetros: startDate, endDate, type, categoryId, accountId, page, size")
     public PageResponse<TransactionResponse> listWithFilters(@Valid @ModelAttribute TransactionFilterRequest filter) {
         return transactionService.listWithFilters(filter);
+    }
+
+    // Exportação em CSV com os mesmos filtros da listagem (sem
+    // paginação: o arquivo leva tudo que os filtros pegam, até o
+    // teto documentado no serviço). Fica antes de /{id} para
+    // "export" não ser lido como um id.
+    @GetMapping("/export")
+    @Operation(summary = "Exportar transações em CSV",
+            description = "Download em CSV pt-BR (separador ;, despesa negativa), "
+                    + "com os filtros startDate, endDate, type, categoryId e accountId. "
+                    + "O arquivo pode ser reimportado pela importação de extrato.")
+    public ResponseEntity<byte[]> export(@Valid @ModelAttribute TransactionFilterRequest filter) {
+        TransactionExportService.ExportedCsv csv = transactionExportService.export(filter);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType("text/csv; charset=UTF-8"))
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.attachment()
+                                .filename(csv.filename())
+                                .build()
+                                .toString())
+                .body(csv.content());
     }
 
     @GetMapping("/{id}")

@@ -28,7 +28,9 @@ public class CorsConfig {
         // E o ID que a API devolve só é legível pelo JavaScript do
         // frontend se estiver exposto — cabeçalho de resposta fora da
         // lista padrão do CORS fica invisível para outra origem.
-        config.setExposedHeaders(List.of("X-Request-Id"));
+        // Content-Disposition entra pelo mesmo motivo: é dele que o
+        // frontend lê o nome do arquivo na exportação em CSV.
+        config.setExposedHeaders(List.of("X-Request-Id", "Content-Disposition"));
         config.setAllowCredentials(true);
         config.setMaxAge(3600L);
 

@@ -18,7 +18,7 @@ Backend de um sistema de controle financeiro pessoal.
 
 ## Sobre
 
-API REST em Spring Boot que concentra as regras de um controle financeiro pessoal: contas, categorias, transações, transferências entre contas, orçamentos mensais por categoria, metas de economia, transações recorrentes, compras parceladas e importação de extrato em CSV. Cada usuário só enxerga os próprios dados; recurso de outro usuário responde 404, como se não existisse.
+API REST em Spring Boot que concentra as regras de um controle financeiro pessoal: contas, categorias, transações, transferências entre contas, orçamentos mensais por categoria, metas de economia, transações recorrentes, compras parceladas, importação de extrato em CSV e exportação de transações em CSV. Cada usuário só enxerga os próprios dados; recurso de outro usuário responde 404, como se não existisse.
 
 A interface em React fica no repositório [fintrack-web](https://github.com/LucasViana130/fintrack-web). Em produção, o frontend roda na Vercel, esta API no Render e o PostgreSQL no Neon — os três em planos gratuitos. Como a instância gratuita do Render hiberna após um período sem uso, a primeira requisição depois de um tempo parado pode levar cerca de um minuto.
 
@@ -33,6 +33,7 @@ A interface em React fica no repositório [fintrack-web](https://github.com/Luca
 - **Recorrentes** — regras mensais (salário, aluguel, assinaturas) que geram as transações vencidas, inclusive meses atrasados; dia 31 cai para o último dia do mês. Pausar, editar ou excluir a regra não apaga o histórico já gerado.
 - **Parcelamento** — compra dividida de 2 a 48 parcelas a partir do valor total, com divisão exata em centavos; dá para excluir uma parcela ou a compra inteira.
 - **Importação de extrato CSV** — parser próprio para o formato brasileiro (separador `;` ou `,`, valores como `1.234,56` e `(50,00)`, datas em três formatos, arquivo em ISO-8859-1). O fluxo tem prévia que marca cada linha como pronta, duplicada ou com erro, e a confirmação grava tudo numa transação só.
+- **Exportação em CSV** — download das transações com os mesmos filtros da listagem, em formato pt-BR (separador `;`, despesa negativa, BOM para o Excel). O arquivo pode ser reimportado pela importação de extrato; acima de 10.000 linhas a API pede para estreitar os filtros em vez de truncar. PDF ficou de fora de propósito: sem biblioteca nova sairia malfeito, e o CSV serve para planilha, backup e reimportação.
 - **Perfil** — troca de nome e de senha; trocar a senha exige a senha atual e revoga todas as sessões.
 
 ## Arquitetura
@@ -235,6 +236,7 @@ Todos os endpoints de `/api` exigem `Authorization: Bearer <token>`, exceto cada
 | `DELETE /api/transactions/installments/{groupId}` | Exclui a compra parcelada inteira |
 | `POST /api/transactions/import/preview` | Prévia da importação de extrato CSV |
 | `POST /api/transactions/import` | Confirma a importação |
+| `GET /api/transactions/export` | Exporta transações em CSV (mesmos filtros da listagem) |
 | `POST` `GET` `PUT` `DELETE /api/transfers` | CRUD de transferências |
 | `POST` `GET` `PUT` `DELETE /api/budgets` | Orçamentos por categoria |
 | `POST` `GET` `PUT` `DELETE /api/savings-goals` | Metas de economia com progresso e aporte mensal sugerido |
@@ -271,7 +273,7 @@ A documentação interativa completa (Swagger) fica disponível no perfil `dev`.
 ./mvnw verify   # unitários + integração (Testcontainers) + cobertura JaCoCo
 ```
 
-São 188 testes unitários cobrindo services, parser de CSV, filtros de segurança e observabilidade, com relógio injetável nos testes que dependem de data. Os testes de integração sobem um PostgreSQL real via Testcontainers e validam a aplicação inteira, incluindo as migrations. O relatório de cobertura do JaCoCo sai em `target/site/jacoco`.
+São 195 testes unitários cobrindo services, parser de CSV, filtros de segurança e observabilidade, com relógio injetável nos testes que dependem de data. Os testes de integração sobem um PostgreSQL real via Testcontainers e validam a aplicação inteira, incluindo as migrations. O relatório de cobertura do JaCoCo sai em `target/site/jacoco`.
 
 O CI (GitHub Actions) roda a cada push e pull request com três jobs: testes unitários e de integração, build da imagem Docker e um smoke test que sobe o `docker-compose` de verdade e espera o readiness responder. O deploy no Render é automático a cada push na `main`.
 
