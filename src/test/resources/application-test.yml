@@ -19,6 +19,8 @@ application:
       login-max-attempts: 100000
       register-max-attempts: 100000
       refresh-max-attempts: 100000
+      forgot-password-max-attempts: 100000
+      reset-password-max-attempts: 100000
       window-minutes: 5
 
 spring:

@@ -179,4 +179,28 @@ application:
       # Renovação de sessão é automática e pode vir em rajada quando o
       # acesso expira com várias requisições em voo; limite generoso.
       refresh-max-attempts: ${AUTH_RATE_LIMIT_REFRESH_MAX:60}
+      # Recuperação de senha tem limites apertados: pedir o link
+      # dispara um e-mail e uso legítimo é raro.
+      forgot-password-max-attempts: ${AUTH_RATE_LIMIT_FORGOT_PASSWORD_MAX:5}
+      reset-password-max-attempts: ${AUTH_RATE_LIMIT_RESET_PASSWORD_MAX:10}
       window-minutes: ${AUTH_RATE_LIMIT_WINDOW_MINUTES:5}
+    password-reset:
+      # Validade do link de recuperação (60 minutos) e teto de
+      # e-mails por conta a cada hora — este último existe para
+      # ninguém encher a caixa de entrada de outra pessoa pedindo
+      # recuperação em nome dela, mesmo trocando de IP.
+      expiration-minutes: ${PASSWORD_RESET_EXPIRATION_MINUTES:60}
+      max-emails-per-hour: ${PASSWORD_RESET_MAX_EMAILS_PER_HOUR:3}
+  mail:
+    # Envio do e-mail de recuperação pelo Brevo (plano gratuito:
+    # 300 e-mails/dia, sem cartão, remetente único verificado — sem
+    # domínio próprio). Sem BREVO_API_KEY/MAIL_FROM_EMAIL a aplicação
+    # sobe normalmente e o pedido de recuperação responde a mensagem
+    # genérica, mas nenhum e-mail sai: o log avisa (ver
+    # BrevoEmailSender). A chave é segredo e só vem do ambiente.
+    brevo-api-key: ${BREVO_API_KEY:}
+    from-email: ${MAIL_FROM_EMAIL:}
+    from-name: ${MAIL_FROM_NAME:FinTrack}
+    # Para onde o link do e-mail aponta: a tela de redefinição do
+    # frontend. O padrão é o deploy atual na Vercel.
+    frontend-url: ${FRONTEND_URL:https://fintrack-web-rosy.vercel.app}

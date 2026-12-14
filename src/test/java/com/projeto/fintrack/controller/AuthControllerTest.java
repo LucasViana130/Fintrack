@@ -7,6 +7,7 @@ import com.projeto.fintrack.dto.response.LoginResponse;
 import com.projeto.fintrack.dto.response.UserResponse;
 import com.projeto.fintrack.security.RefreshTokenCookie;
 import com.projeto.fintrack.service.AuthService;
+import com.projeto.fintrack.service.PasswordResetService;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -41,6 +42,9 @@ class AuthControllerTest {
     @Mock
     private AuthService authService;
 
+    @Mock
+    private PasswordResetService passwordResetService;
+
     private AuthController controller;
 
     @BeforeEach
@@ -48,7 +52,7 @@ class AuthControllerTest {
         // Cookie de verdade, com os atributos de produção: é o
         // cabeçalho final que estes testes conferem.
         RefreshTokenCookie cookie = new RefreshTokenCookie("None", true, 604_800_000L);
-        controller = new AuthController(authService, cookie, List.of(ORIGEM_FRONT));
+        controller = new AuthController(authService, passwordResetService, cookie, List.of(ORIGEM_FRONT));
     }
 
     private AuthService.Session session(String refresh) {

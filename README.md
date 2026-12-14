@@ -35,6 +35,7 @@ A interface em React fica no repositório [fintrack-web](https://github.com/Luca
 - **Importação de extrato CSV** — parser próprio para o formato brasileiro (separador `;` ou `,`, valores como `1.234,56` e `(50,00)`, datas em três formatos, arquivo em ISO-8859-1). O fluxo tem prévia que marca cada linha como pronta, duplicada ou com erro, e a confirmação grava tudo numa transação só.
 - **Exportação em CSV** — download das transações com os mesmos filtros da listagem, em formato pt-BR (separador `;`, despesa negativa, BOM para o Excel). O arquivo pode ser reimportado pela importação de extrato; acima de 10.000 linhas a API pede para estreitar os filtros em vez de truncar. PDF ficou de fora de propósito: sem biblioteca nova sairia malfeito, e o CSV serve para planilha, backup e reimportação.
 - **Perfil** — troca de nome e de senha; trocar a senha exige a senha atual e revoga todas as sessões.
+- **Recuperação de senha** — link de uso único enviado por e-mail (Brevo, plano gratuito), válido por 1 hora, com o token guardado só como hash. A resposta ao pedido é sempre genérica, exista a conta ou não, e redefinir a senha revoga todas as sessões.
 
 ## Arquitetura
 
@@ -56,7 +57,7 @@ A ordem dos filtros é deliberada: o ID de correlação entra primeiro, para at�
 
 ### Modelo de dados
 
-O schema é versionado com Flyway (`src/main/resources/db/migration`, V1 a V12) e o Hibernate roda em modo `validate`: ele confere se as entidades batem com o banco, mas nunca altera o schema por conta própria.
+O schema é versionado com Flyway (`src/main/resources/db/migration`, V1 a V13) e o Hibernate roda em modo `validate`: ele confere se as entidades batem com o banco, mas nunca altera o schema por conta própria.
 
 ```mermaid
 erDiagram
@@ -68,6 +69,7 @@ erDiagram
     users ||--o{ savings_goals : "guarda para"
     users ||--o{ recurring_transactions : agenda
     users ||--o{ refresh_tokens : "sessões"
+    users ||--o{ password_reset_tokens : "recupera senha"
     accounts ||--o{ transactions : recebe
     categories ||--o{ transactions : classifica
     accounts ||--o{ transfers : origem
@@ -154,6 +156,13 @@ erDiagram
         timestamp expires_at
         timestamp revoked_at "nulo enquanto válido"
     }
+    password_reset_tokens {
+        bigint id PK
+        bigint user_id FK
+        varchar token_hash UK "SHA-256, nunca o token"
+        timestamp expires_at "1 hora"
+        timestamp used_at "uso único"
+    }
 ```
 
 ## Como rodar
@@ -212,6 +221,12 @@ Não existe perfil padrão de propósito: se um deploy esquecer de declarar o pe
 | `AUTH_RATE_LIMIT_LOGIN_MAX` | Não | `40` | Tentativas de login por IP na janela |
 | `AUTH_RATE_LIMIT_REGISTER_MAX` | Não | `30` | Tentativas de cadastro por IP na janela |
 | `AUTH_RATE_LIMIT_REFRESH_MAX` | Não | `60` | Renovações de sessão por IP na janela |
+| `AUTH_RATE_LIMIT_FORGOT_PASSWORD_MAX` | Não | `5` | Pedidos de recuperação de senha por IP na janela |
+| `AUTH_RATE_LIMIT_RESET_PASSWORD_MAX` | Não | `10` | Redefinições de senha por IP na janela |
+| `BREVO_API_KEY` | Para enviar e-mail | — | Chave da API do Brevo (recuperação de senha); sem ela, nenhum e-mail sai e o log avisa |
+| `MAIL_FROM_EMAIL` | Para enviar e-mail | — | Remetente verificado no Brevo |
+| `MAIL_FROM_NAME` | Não | `FinTrack` | Nome do remetente do e-mail de recuperação |
+| `FRONTEND_URL` | Não | site em produção | Base do link de redefinição enviado por e-mail |
 | `AUTH_RATE_LIMIT_WINDOW_MINUTES` | Não | `5` | Janela do rate limit, em minutos |
 | `SPRING_PROFILES_ACTIVE` | Não | — | `dev` localmente, `prod` no deploy |
 | `PORT` | Não | `8080` | Porta HTTP (o Render injeta a dele) |
@@ -220,7 +235,7 @@ O `.env.example` documenta as variáveis do Compose (`DB_PORT` e `API_PORT` tamb
 
 ## Endpoints principais
 
-Todos os endpoints de `/api` exigem `Authorization: Bearer <token>`, exceto cadastro, login, refresh e logout. Erros seguem um formato único em JSON, com mensagem em português e o `requestId` da requisição.
+Todos os endpoints de `/api` exigem `Authorization: Bearer <token>`, exceto cadastro, login, refresh, logout e recuperação de senha. Erros seguem um formato único em JSON, com mensagem em português e o `requestId` da requisição.
 
 | Método e rota | Descrição |
 | --- | --- |
@@ -228,6 +243,8 @@ Todos os endpoints de `/api` exigem `Authorization: Bearer <token>`, exceto cada
 | `POST /api/auth/login` | Login; devolve o token de acesso e grava o refresh em cookie `httpOnly` |
 | `POST /api/auth/refresh` | Rotaciona o refresh do cookie e devolve um acesso novo |
 | `POST /api/auth/logout` | Revoga a sessão do cookie e apaga o cookie |
+| `POST /api/auth/forgot-password` | Pede o link de recuperação; resposta sempre genérica |
+| `POST /api/auth/reset-password` | Redefine a senha com o token do link e revoga as sessões |
 | `GET` / `PUT /api/users/me` | Perfil do usuário logado |
 | `POST` `GET` `PUT` `DELETE /api/accounts` | CRUD de contas (listagem já traz o saldo) |
 | `POST` `GET` `PUT` `DELETE /api/categories` | CRUD de categorias |
@@ -255,8 +272,8 @@ A documentação interativa completa (Swagger) fica disponível no perfil `dev`.
 ## Segurança
 
 - **Sessão em duas camadas.** O token de acesso é um JWT de 15 minutos — curto porque JWT não pode ser revogado. Quem mantém a sessão é o refresh token: opaco, de 7 dias, guardado no banco só como hash SHA-256 e rotacionado a cada uso. Se um refresh já rotacionado reaparecer, é sinal de roubo: a família inteira daquela sessão é revogada, inclusive o token mais novo. Logout revoga a sessão e troca de senha revoga todas. O refresh viaja num cookie `httpOnly` (`Path=/api/auth`), fora do alcance do JavaScript: um XSS não consegue lê-lo. Como front e API são domínios diferentes, o cookie é cross-site (`SameSite=None` + `Secure`), e refresh/logout conferem o `Origin` contra as origens permitidas para fechar o CSRF que o `SameSite=None` abriria. O token de acesso continua no `localStorage` do frontend — limitação restante, mitigada pela validade de 15 minutos.
-- **Rate limit por IP** no login (40), cadastro (30) e refresh (60) a cada 5 minutos, contando sucesso e falha. Estourou, responde 429 com `Retry-After` antes de qualquer verificação de senha. Os padrões são generosos porque a suíte E2E cria dezenas de usuários do mesmo IP em menos de um minuto; apertar em produção é só definir as variáveis.
-- **Senhas** com hash BCrypt. Trocar a senha exige a senha atual.
+- **Rate limit por IP** no login (40), cadastro (30), refresh (60), pedido de recuperação (5) e redefinição de senha (10) a cada 5 minutos, contando sucesso e falha. Estourou, responde 429 com `Retry-After` antes de qualquer verificação de senha. Os padrões são generosos porque a suíte E2E cria dezenas de usuários do mesmo IP em menos de um minuto; apertar em produção é só definir as variáveis.
+- **Senhas** com hash BCrypt. Trocar a senha exige a senha atual. A recuperação por e-mail usa token opaco de uso único (1 hora, só o hash no banco, pedido novo invalida o link anterior), resposta genérica que não revela se o e-mail está cadastrado e um teto de e-mails por conta para ninguém encher a caixa de entrada alheia; redefinir revoga todas as sessões.
 - **Isolamento entre usuários**: toda consulta é filtrada pelo dono e recurso alheio responde 404.
 - **Erros sem vazamento**: a resposta de erro nunca inclui stack trace nem detalhe interno, e o health público mostra só o status geral.
 
@@ -273,7 +290,7 @@ A documentação interativa completa (Swagger) fica disponível no perfil `dev`.
 ./mvnw verify   # unitários + integração (Testcontainers) + cobertura JaCoCo
 ```
 
-São 195 testes unitários cobrindo services, parser de CSV, filtros de segurança e observabilidade, com relógio injetável nos testes que dependem de data. Os testes de integração sobem um PostgreSQL real via Testcontainers e validam a aplicação inteira, incluindo as migrations. O relatório de cobertura do JaCoCo sai em `target/site/jacoco`.
+São 204 testes unitários cobrindo services, parser de CSV, filtros de segurança e observabilidade, com relógio injetável nos testes que dependem de data. Os testes de integração sobem um PostgreSQL real via Testcontainers e validam a aplicação inteira, incluindo as migrations. O relatório de cobertura do JaCoCo sai em `target/site/jacoco`.
 
 O CI (GitHub Actions) roda a cada push e pull request com três jobs: testes unitários e de integração, build da imagem Docker e um smoke test que sobe o `docker-compose` de verdade e espera o readiness responder. O deploy no Render é automático a cada push na `main`.
 
@@ -310,5 +327,5 @@ src/main/java/com/projeto/fintrack
 
 src/main/resources
 ├── application*.yml   configuração comum e por perfil
-└── db/migration      migrations do Flyway (V1 a V12)
+└── db/migration      migrations do Flyway (V1 a V13)
 ```

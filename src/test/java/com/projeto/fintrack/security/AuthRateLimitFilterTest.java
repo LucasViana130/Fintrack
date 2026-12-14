@@ -51,13 +51,14 @@ class AuthRateLimitFilterTest {
     private final AtomicInteger chainCalls = new AtomicInteger();
     private final FilterChain chain = (req, res) -> chainCalls.incrementAndGet();
 
-    // Limites pequenos para o teste: 3 logins, 2 cadastros e 2
-    // renovações de sessão em 5 minutos.
+    // Limites pequenos para o teste: 3 logins, 2 cadastros, 2
+    // renovações de sessão, 2 pedidos de recuperação e 2 redefinições
+    // em 5 minutos.
     private AuthRateLimitFilter filter() {
         // Mesmo mapper que o Spring autoconfigura na aplicação (com o
         // módulo de datas, para o timestamp do ErrorResponse).
         ObjectMapper mapper = new ObjectMapper().registerModule(new JavaTimeModule());
-        return new AuthRateLimitFilter(clock, mapper, 3, 2, 2, 5);
+        return new AuthRateLimitFilter(clock, mapper, 3, 2, 2, 2, 2, 5);
     }
 
     private MockHttpServletResponse post(AuthRateLimitFilter filter, String path, String ip)
@@ -161,6 +162,29 @@ class AuthRateLimitFilterTest {
         // Mas o refresh também tem teto: testar refresh token roubado
         // em massa toma 429.
         assertThat(post(filter, "/api/auth/refresh", "203.0.113.10").getStatus())
+                .isEqualTo(429);
+    }
+
+    @Test
+    @DisplayName("recuperação de senha tem limites próprios e apertados")
+    void doFilter_passwordReset_hasOwnLimits() throws Exception {
+        AuthRateLimitFilter filter = filter();
+
+        // Pedir o link dispara e-mail: o teto chega rápido.
+        assertThat(post(filter, "/api/auth/forgot-password", "203.0.113.10").getStatus())
+                .isEqualTo(200);
+        assertThat(post(filter, "/api/auth/forgot-password", "203.0.113.10").getStatus())
+                .isEqualTo(200);
+        assertThat(post(filter, "/api/auth/forgot-password", "203.0.113.10").getStatus())
+                .isEqualTo(429);
+
+        // A redefinição tem contador separado do pedido: estourar o
+        // pedido não impede usar um link já recebido.
+        assertThat(post(filter, "/api/auth/reset-password", "203.0.113.10").getStatus())
+                .isEqualTo(200);
+        assertThat(post(filter, "/api/auth/reset-password", "203.0.113.10").getStatus())
+                .isEqualTo(200);
+        assertThat(post(filter, "/api/auth/reset-password", "203.0.113.10").getStatus())
                 .isEqualTo(429);
     }
 

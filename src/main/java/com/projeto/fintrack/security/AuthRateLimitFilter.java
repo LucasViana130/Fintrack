@@ -26,8 +26,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
 /**
- * Limita quantas tentativas de login, cadastro e renovação de sessão
- * um mesmo IP pode
+ * Limita quantas tentativas de login, cadastro, renovação de sessão e
+ * recuperação de senha um mesmo IP pode
  * fazer numa janela de tempo, para dificultar força bruta de senha e
  * criação em massa de contas.
  *
@@ -81,6 +81,8 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
     static final String LOGIN_PATH = "/api/auth/login";
     static final String REGISTER_PATH = "/api/auth/register";
     static final String REFRESH_PATH = "/api/auth/refresh";
+    static final String FORGOT_PASSWORD_PATH = "/api/auth/forgot-password";
+    static final String RESET_PASSWORD_PATH = "/api/auth/reset-password";
 
     // Teto de chaves (IP + endpoint) guardadas. Acima disso, varremos o
     // mapa removendo o que já expirou. 10 mil chaves com poucas dezenas
@@ -105,6 +107,8 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
     private final int loginMaxAttempts;
     private final int registerMaxAttempts;
     private final int refreshMaxAttempts;
+    private final int forgotPasswordMaxAttempts;
+    private final int resetPasswordMaxAttempts;
     private final Duration window;
 
     // Chave "endpoint|ip" -> instantes das tentativas dentro da janela,
@@ -120,6 +124,10 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
             int registerMaxAttempts,
             @Value("${application.security.rate-limit.refresh-max-attempts:60}")
             int refreshMaxAttempts,
+            @Value("${application.security.rate-limit.forgot-password-max-attempts:5}")
+            int forgotPasswordMaxAttempts,
+            @Value("${application.security.rate-limit.reset-password-max-attempts:10}")
+            int resetPasswordMaxAttempts,
             @Value("${application.security.rate-limit.window-minutes:5}")
             long windowMinutes
     ) {
@@ -128,6 +136,8 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         this.loginMaxAttempts = loginMaxAttempts;
         this.registerMaxAttempts = registerMaxAttempts;
         this.refreshMaxAttempts = refreshMaxAttempts;
+        this.forgotPasswordMaxAttempts = forgotPasswordMaxAttempts;
+        this.resetPasswordMaxAttempts = resetPasswordMaxAttempts;
         this.window = Duration.ofMinutes(windowMinutes);
     }
 
@@ -225,8 +235,15 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
     // frontend a cada expiração do acesso (15 minutos) e em rajadas
     // quando várias requisições falham juntas — mas continua sendo um
     // endpoint público que aceita um segredo, então um teto por IP
-    // dificulta testar refresh tokens roubados em massa. Qualquer
-    // outra rota/método devolve null e passa direto.
+    // dificulta testar refresh tokens roubados em massa.
+    //
+    // A recuperação de senha entra com limites apertados: pedir o
+    // link dispara um e-mail (uso legítimo é raro — ninguém esquece a
+    // senha cinco vezes em cinco minutos) e a redefinição aceita um
+    // segredo, então o teto dificulta testar tokens em massa. Há
+    // ainda um limite de e-mails por conta no PasswordResetService,
+    // para quem troca de IP para encher a caixa de entrada alheia.
+    // Qualquer outra rota/método devolve null e passa direto.
     private Integer limitFor(HttpServletRequest request) {
         if (!"POST".equalsIgnoreCase(request.getMethod())) {
             return null;
@@ -235,6 +252,8 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
             case LOGIN_PATH -> loginMaxAttempts;
             case REGISTER_PATH -> registerMaxAttempts;
             case REFRESH_PATH -> refreshMaxAttempts;
+            case FORGOT_PASSWORD_PATH -> forgotPasswordMaxAttempts;
+            case RESET_PASSWORD_PATH -> resetPasswordMaxAttempts;
             default -> null;
         };
     }

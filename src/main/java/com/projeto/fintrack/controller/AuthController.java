@@ -1,12 +1,16 @@
 package com.projeto.fintrack.controller;
 
 import com.projeto.fintrack.domain.exception.UnauthorizedException;
+import com.projeto.fintrack.dto.request.ForgotPasswordRequest;
 import com.projeto.fintrack.dto.request.LoginRequest;
 import com.projeto.fintrack.dto.request.RegisterRequest;
+import com.projeto.fintrack.dto.request.ResetPasswordRequest;
 import com.projeto.fintrack.dto.response.LoginResponse;
+import com.projeto.fintrack.dto.response.MessageResponse;
 import com.projeto.fintrack.dto.response.UserResponse;
 import com.projeto.fintrack.security.RefreshTokenCookie;
 import com.projeto.fintrack.service.AuthService;
+import com.projeto.fintrack.service.PasswordResetService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
@@ -25,15 +29,18 @@ import java.util.List;
 public class AuthController {
 
     private final AuthService authService;
+    private final PasswordResetService passwordResetService;
     private final RefreshTokenCookie refreshTokenCookie;
     private final List<String> allowedOrigins;
 
     public AuthController(
             AuthService authService,
+            PasswordResetService passwordResetService,
             RefreshTokenCookie refreshTokenCookie,
             @Value("${application.cors.allowed-origins}") List<String> allowedOrigins
     ) {
         this.authService = authService;
+        this.passwordResetService = passwordResetService;
         this.refreshTokenCookie = refreshTokenCookie;
         this.allowedOrigins = allowedOrigins;
     }
@@ -81,6 +88,30 @@ public class AuthController {
         return ResponseEntity.noContent()
                 .header(HttpHeaders.SET_COOKIE, refreshTokenCookie.cleared().toString())
                 .build();
+    }
+
+    // Público de propósito: quem esqueceu a senha não tem como se
+    // autenticar. A resposta é sempre a mesma mensagem genérica,
+    // exista a conta ou não — responder diferente revelaria quem está
+    // cadastrado. O rate limit cobre esta rota (e há ainda um limite
+    // de e-mails por conta no service).
+    @PostMapping("/forgot-password")
+    @Operation(summary = "Pedir link de recuperação de senha por e-mail")
+    public MessageResponse forgotPassword(@Valid @RequestBody ForgotPasswordRequest request) {
+        passwordResetService.forgotPassword(request.email());
+        return new MessageResponse(
+                "Se o e-mail estiver cadastrado, você receberá um link "
+                        + "para redefinir a senha em alguns minutos.");
+    }
+
+    // Público também: a credencial aqui é o token do link recebido
+    // por e-mail, validado (e consumido) no service.
+    @PostMapping("/reset-password")
+    @Operation(summary = "Redefinir a senha com o token do link de recuperação")
+    public MessageResponse resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
+        passwordResetService.resetPassword(request.token(), request.newPassword());
+        return new MessageResponse(
+                "Senha redefinida com sucesso. Faça login com a nova senha.");
     }
 
     /**

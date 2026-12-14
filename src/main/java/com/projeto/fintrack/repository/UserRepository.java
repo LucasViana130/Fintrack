@@ -7,5 +7,10 @@ import java.util.Optional;
 
 public interface UserRepository extends JpaRepository<User, Long> {
     Optional<User> findByEmail(String email);
+
+    // Para a recuperação de senha: quem pede o link pode digitar o
+    // e-mail com caixa diferente da do cadastro e continua sendo a
+    // mesma conta.
+    Optional<User> findByEmailIgnoreCase(String email);
     boolean existsByEmail(String email);
 }

@@ -42,8 +42,12 @@ public class SecurityConfig {
                         // com o acesso expirado, e quem sai pode estar também.
                         // A credencial dessas rotas é o próprio refresh token,
                         // validado no service — e o rate limit cobre o refresh.
+                        // Recuperação de senha idem: quem esqueceu a senha não
+                        // se autentica; a credencial é o token do link enviado
+                        // por e-mail, e o rate limit cobre as duas rotas.
                         .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login",
-                                "/api/auth/refresh", "/api/auth/logout").permitAll()
+                                "/api/auth/refresh", "/api/auth/logout",
+                                "/api/auth/forgot-password", "/api/auth/reset-password").permitAll()
                         .requestMatchers("/swagger-ui/**", "/api-docs/**", "/swagger-ui.html").permitAll()
                         // Health check e info são públicos de propósito:
                         // quem monitora o deploy (Render, um uptime
