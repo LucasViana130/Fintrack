@@ -37,6 +37,7 @@ A interface em React fica no repositório [fintrack-web](https://github.com/Luca
 - **Perfil** — troca de nome e de senha; trocar a senha exige a senha atual e revoga todas as sessões.
 - **Recuperação de senha** — link de uso único enviado por e-mail (Brevo, plano gratuito), válido por 1 hora, com o token guardado só como hash. A resposta ao pedido é sempre genérica, exista a conta ou não, e redefinir a senha revoga todas as sessões.
 - **Alertas de recorrentes por e-mail** — opcional, desligado por padrão. Uma vez por dia, um workflow agendado do GitHub Actions acorda a API e dispara a checagem interna: quem ligou o alerta recebe um e-mail agrupado com as recorrentes vencendo em até 2 dias, sem repetir aviso da mesma ocorrência.
+- **Resumo mensal por e-mail** — opcional, desligado por padrão. Nos primeiros dias de cada mês, a mesma checagem diária envia o fechamento do mês anterior: receitas, despesas, saldo e as cinco categorias que mais pesaram, uma vez só por mês. Mês sem movimento não gera e-mail.
 - **Alertas de orçamento por e-mail** — opcional, desligado por padrão e ligado nas configurações. Ao cruzar 80% ou atingir 100% do limite mensal de uma categoria, chega um e-mail por categoria, faixa e mês, sem repetição. A checagem é centralizada: transação manual, importação, parcelamento e geração de recorrentes passam pelo mesmo cálculo, consolidado por operação para não virar enxurrada.
 
 ## Arquitetura
@@ -295,7 +296,7 @@ A documentação interativa completa (Swagger) fica disponível no perfil `dev`.
 ./mvnw verify   # unitários + integração (Testcontainers) + cobertura JaCoCo
 ```
 
-São 230 testes unitários cobrindo services, parser de CSV, filtros de segurança e observabilidade, com relógio injetável nos testes que dependem de data. Os testes de integração sobem um PostgreSQL real via Testcontainers e validam a aplicação inteira, incluindo as migrations. O relatório de cobertura do JaCoCo sai em `target/site/jacoco`.
+São 238 testes unitários cobrindo services, parser de CSV, filtros de segurança e observabilidade, com relógio injetável nos testes que dependem de data. Os testes de integração sobem um PostgreSQL real via Testcontainers e validam a aplicação inteira, incluindo as migrations. O relatório de cobertura do JaCoCo sai em `target/site/jacoco`.
 
 O CI (GitHub Actions) roda a cada push e pull request com três jobs: testes unitários e de integração, build da imagem Docker e um smoke test que sobe o `docker-compose` de verdade e espera o readiness responder. O deploy no Render é automático a cada push na `main`.
 

@@ -56,7 +56,7 @@ class InternalAlertsControllerTest {
     void runDaily_correctSecret_runsChecks() {
         InternalAlertsController controller =
                 new InternalAlertsController(dailyAlertsService, "segredo-certo");
-        DailyAlertsService.Result expected = new DailyAlertsService.Result(1, 1, 2);
+        DailyAlertsService.Result expected = new DailyAlertsService.Result(1, 1, 2, 1, 1);
         when(dailyAlertsService.runDailyChecks()).thenReturn(expected);
 
         ResponseEntity<DailyAlertsService.Result> response =

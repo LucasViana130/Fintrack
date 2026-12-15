@@ -10,4 +10,8 @@ public interface AlertPreferenceRepository extends JpaRepository<AlertPreference
     // Quem ligou o alerta de recorrentes: a checagem diária só olha
     // para essas pessoas, ninguém recebe aviso que não pediu.
     List<AlertPreference> findByRecurringAlertsEnabledTrue();
+
+    // Quem ligou o resumo mensal: mesma lógica, a checagem do
+    // começo do mês só olha para essas pessoas.
+    List<AlertPreference> findByMonthlySummaryEnabledTrue();
 }
