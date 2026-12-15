@@ -34,6 +34,8 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -60,6 +62,8 @@ class RecurringTransactionServiceTest {
     private CategoryRepository categoryRepository;
     @Mock
     private UserService userService;
+    @Mock
+    private BudgetAlertService budgetAlertService;
 
     private RecurringTransactionService service;
     private User user;
@@ -71,7 +75,7 @@ class RecurringTransactionServiceTest {
         Clock fixedClock = Clock.fixed(
                 Instant.parse("2026-03-15T12:00:00Z"), ZoneId.of("America/Sao_Paulo"));
         service = new RecurringTransactionService(recurringRepository, transactionRepository,
-                accountRepository, categoryRepository, userService, fixedClock);
+                accountRepository, categoryRepository, userService, fixedClock, budgetAlertService);
         user = TestFixtures.user(1L);
         account = TestFixtures.account(5L, user);
         expenseCategory = TestFixtures.category(10L, user);
@@ -107,6 +111,8 @@ class RecurringTransactionServiceTest {
         assertThat(captor.getValue().getAmount()).isEqualByComparingTo("100.00");
         assertThat(response.startMonth()).isEqualTo("2026-03");
         assertThat(response.nextOccurrence()).isEqualTo(LocalDate.of(2026, 4, 10));
+        // Ocorrência gerada passa pela checagem centralizada de alertas.
+        verify(budgetAlertService).checkAfterExpenseChange(eq(user), anyCollection());
     }
 
     @Test

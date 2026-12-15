@@ -38,6 +38,7 @@ public class TransactionService {
     private final TransactionMapper transactionMapper;
     private final UserService userService;
     private final RecurringTransactionService recurringTransactionService;
+    private final BudgetAlertService budgetAlertService;
 
     @Transactional
     public TransactionResponse create(TransactionRequest request) {
@@ -58,7 +59,12 @@ public class TransactionService {
                 .date(request.date())
                 .build();
 
-        return transactionMapper.toResponse(transactionRepository.save(transaction));
+        Transaction saved = transactionRepository.save(transaction);
+        // Checagem centralizada de alertas de orçamento: todo caminho
+        // que mexe em despesa passa por ela (ver BudgetAlertService).
+        budgetAlertService.checkAfterExpenseChange(
+                user, BudgetAlertService.affectedBy(List.of(saved)));
+        return transactionMapper.toResponse(saved);
     }
 
     // Não é readOnly de propósito: antes de listar, a geração
@@ -113,6 +119,11 @@ public class TransactionService {
 
         validateCategoryType(request.type(), category);
 
+        // Editar pode mover a despesa de categoria ou de mês: os dois
+        // lados entram na checagem de alertas, o de origem e o de destino.
+        List<BudgetAlertService.AffectedCategoryMonth> affected =
+                new ArrayList<>(BudgetAlertService.affectedBy(List.of(transaction)));
+
         transaction.setAccount(account);
         transaction.setCategory(category);
         transaction.setType(request.type());
@@ -120,7 +131,10 @@ public class TransactionService {
         transaction.setDescription(request.description());
         transaction.setDate(request.date());
 
-        return transactionMapper.toResponse(transactionRepository.save(transaction));
+        Transaction saved = transactionRepository.save(transaction);
+        affected.addAll(BudgetAlertService.affectedBy(List.of(saved)));
+        budgetAlertService.checkAfterExpenseChange(user, affected);
+        return transactionMapper.toResponse(saved);
     }
 
     @Transactional
@@ -128,7 +142,13 @@ public class TransactionService {
         User user = userService.getAuthenticatedUser();
         Transaction transaction = transactionRepository.findByIdAndUserId(id, user.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("Transação", id));
+        List<BudgetAlertService.AffectedCategoryMonth> affected =
+                BudgetAlertService.affectedBy(List.of(transaction));
         transactionRepository.delete(transaction);
+        // Excluir não gera alerta novo por si só (o gasto cai), mas a
+        // checagem roda igual: se a categoria já estava acima da
+        // faixa sem aviso, o cruzamento é detectado aqui também.
+        budgetAlertService.checkAfterExpenseChange(user, affected);
     }
 
     /**
@@ -177,7 +197,12 @@ public class TransactionService {
                     .build());
         }
 
-        return transactionRepository.saveAll(installments).stream()
+        List<Transaction> saved = transactionRepository.saveAll(installments);
+        // Uma checagem só para o parcelamento inteiro, com todos os
+        // meses afetados: nada de um e-mail por parcela.
+        budgetAlertService.checkAfterExpenseChange(
+                user, BudgetAlertService.affectedBy(saved));
+        return saved.stream()
                 .map(transactionMapper::toResponse)
                 .toList();
     }
@@ -197,7 +222,10 @@ public class TransactionService {
             // igual, para não revelar parcelamento alheio.
             throw new ResourceNotFoundException("Parcelamento", groupId);
         }
+        List<BudgetAlertService.AffectedCategoryMonth> affected =
+                BudgetAlertService.affectedBy(installments);
         transactionRepository.deleteAll(installments);
+        budgetAlertService.checkAfterExpenseChange(user, affected);
     }
 
     /**

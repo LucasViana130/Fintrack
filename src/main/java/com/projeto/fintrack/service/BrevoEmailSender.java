@@ -16,7 +16,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Envia o e-mail de recuperação de senha pela API HTTP do Brevo.
+ * Envia os e-mails do FinTrack pela API HTTP do Brevo (recuperação de
+ * senha e alertas).
  *
  * <p>Por que Brevo: o plano gratuito manda 300 e-mails por dia sem
  * cartão e permite verificar um remetente único, sem domínio próprio
@@ -73,14 +74,19 @@ public class BrevoEmailSender {
                 .build();
     }
 
+    /** Se há chave e remetente configurados para tentar enviar. */
+    public boolean isConfigured() {
+        return apiKey != null && !apiKey.isBlank()
+                && fromEmail != null && !fromEmail.isBlank();
+    }
+
     /**
      * Manda o link de redefinição para o e-mail informado. Nunca
      * lança exceção: qualquer problema vira log (ver o javadoc da
      * classe para o porquê).
      */
     public void sendPasswordReset(String toEmail, String toName, String resetLink) {
-        if (apiKey == null || apiKey.isBlank()
-                || fromEmail == null || fromEmail.isBlank()) {
+        if (!isConfigured()) {
             log.warn("Recuperação de senha pedida, mas o envio de e-mail não está "
                     + "configurado (BREVO_API_KEY/MAIL_FROM_EMAIL). Nenhum e-mail foi enviado.");
             if (environment.acceptsProfiles(Profiles.of("dev"))) {
@@ -90,14 +96,40 @@ public class BrevoEmailSender {
             }
             return;
         }
+        sendEmail(toEmail, toName, "FinTrack — redefinição de senha",
+                textBody(toName, resetLink), htmlBody(toName, resetLink),
+                "e-mail de recuperação de senha");
+    }
+
+    /**
+     * Envia um e-mail qualquer pelo Brevo e diz se ele foi aceito.
+     *
+     * <p>É o caminho comum de todos os e-mails do sistema: quem chama
+     * monta assunto e corpo, e aqui ficam a chamada HTTP e o
+     * tratamento de falha. Nunca lança exceção — falha de e-mail não
+     * pode derrubar a operação que o disparou (um lançamento
+     * financeiro, por exemplo). Quem precisa saber se saiu usa o
+     * retorno; quem não pode revelar falha (recuperação de senha)
+     * simplesmente ignora.
+     *
+     * @param logContext descrição curta para o log, sem dado sensível
+     * @return true se o Brevo aceitou o envio
+     */
+    public boolean sendEmail(String toEmail, String toName, String subject,
+                             String textContent, String htmlContent, String logContext) {
+        if (!isConfigured()) {
+            log.warn("Envio de {} pedido, mas o e-mail não está configurado "
+                    + "(BREVO_API_KEY/MAIL_FROM_EMAIL). Nenhum e-mail foi enviado.", logContext);
+            return false;
+        }
 
         try {
             String body = objectMapper.writeValueAsString(Map.of(
                     "sender", Map.of("name", fromName, "email", fromEmail),
                     "to", List.of(Map.of("email", toEmail, "name", toName)),
-                    "subject", "FinTrack — redefinição de senha",
-                    "textContent", textBody(toName, resetLink),
-                    "htmlContent", htmlBody(toName, resetLink)
+                    "subject", subject,
+                    "textContent", textContent,
+                    "htmlContent", htmlContent
             ));
 
             HttpRequest request = HttpRequest.newBuilder(BREVO_ENDPOINT)
@@ -112,18 +144,21 @@ public class BrevoEmailSender {
                     httpClient.send(request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
                 // Só o status no log: o corpo da resposta do Brevo não
-                // é necessário para diagnosticar e nunca queremos o
-                // link/token perto de um log.
-                log.error("Brevo recusou o e-mail de recuperação de senha (HTTP {}). "
+                // é necessário para diagnosticar e nunca queremos dado
+                // sensível perto de um log.
+                log.error("Brevo recusou o {} (HTTP {}). "
                         + "Confira a chave e se o remetente está verificado.",
-                        response.statusCode());
+                        logContext, response.statusCode());
+                return false;
             }
+            return true;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            log.error("Envio do e-mail de recuperação de senha interrompido.");
+            log.error("Envio do {} interrompido.", logContext);
+            return false;
         } catch (Exception e) {
-            log.error("Falha ao enviar o e-mail de recuperação de senha pelo Brevo: {}",
-                    e.getMessage());
+            log.error("Falha ao enviar o {} pelo Brevo: {}", logContext, e.getMessage());
+            return false;
         }
     }
 
@@ -159,7 +194,8 @@ public class BrevoEmailSender {
                 """.formatted(escapeHtml(name), resetLink);
     }
 
-    private String escapeHtml(String value) {
+    // Quem monta HTML de e-mail fora daqui usa o mesmo escape.
+    static String escapeHtml(String value) {
         return value.replace("&", "&amp;")
                 .replace("<", "&lt;")
                 .replace(">", "&gt;")

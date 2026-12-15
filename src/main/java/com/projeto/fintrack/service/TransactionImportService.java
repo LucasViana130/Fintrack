@@ -54,6 +54,7 @@ public class TransactionImportService {
     private final UserService userService;
     private final CsvStatementParser parser;
     private final Clock clock;
+    private final BudgetAlertService budgetAlertService;
 
     /**
      * Interpreta o arquivo e marca duplicadas, sem gravar nada.
@@ -154,6 +155,11 @@ public class TransactionImportService {
         }
 
         transactionRepository.saveAll(transactions);
+        // Checagem única depois do lote inteiro: importar 500 linhas
+        // que estouram um orçamento gera um alerta consolidado por
+        // categoria, não um e-mail por linha importada.
+        budgetAlertService.checkAfterExpenseChange(
+                user, BudgetAlertService.affectedBy(transactions));
         return new ImportResultResponse(transactions.size());
     }
 

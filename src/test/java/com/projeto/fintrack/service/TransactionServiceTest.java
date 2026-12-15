@@ -39,6 +39,8 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -71,6 +73,11 @@ class TransactionServiceTest {
     // ela é só um mock (o comportamento dela tem teste próprio).
     @Mock
     private RecurringTransactionService recurringTransactionService;
+
+    // Alertas de orçamento têm teste próprio; aqui é só um dublê
+    // para a checagem centralizada não interferir nestas regras.
+    @Mock
+    private BudgetAlertService budgetAlertService;
 
     @InjectMocks
     private TransactionService service;
@@ -118,6 +125,8 @@ class TransactionServiceTest {
         assertThat(persisted.getDescription()).isEqualTo("Mercado");
         assertThat(persisted.getDate()).isEqualTo(TestFixtures.DEFAULT_DATE);
         assertThat(persisted.getId()).isNull();
+        // Despesa manual passa pela checagem centralizada de alertas.
+        verify(budgetAlertService).checkAfterExpenseChange(eq(user), anyCollection());
     }
 
     @Test
@@ -382,6 +391,8 @@ class TransactionServiceTest {
                 .containsExactly("Notebook (1/3)", "Notebook (2/3)", "Notebook (3/3)");
         assertThat(saved).extracting(Transaction::getDate).containsExactly(
                 LocalDate.of(2026, 3, 10), LocalDate.of(2026, 4, 10), LocalDate.of(2026, 5, 10));
+        // Parcelamento inteiro, uma checagem só com todos os meses.
+        verify(budgetAlertService).checkAfterExpenseChange(eq(user), anyCollection());
     }
 
     @Test

@@ -34,6 +34,8 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
@@ -54,6 +56,8 @@ class TransactionImportServiceTest {
     private CategoryRepository categoryRepository;
     @Mock
     private UserService userService;
+    @Mock
+    private BudgetAlertService budgetAlertService;
 
     private TransactionImportService service;
     private User user;
@@ -69,7 +73,7 @@ class TransactionImportServiceTest {
                 LocalDate.of(2026, 3, 15).atStartOfDay(ZoneId.of("America/Sao_Paulo")).toInstant(),
                 ZoneId.of("America/Sao_Paulo"));
         service = new TransactionImportService(transactionRepository, accountRepository,
-                categoryRepository, userService, new CsvStatementParser(), clock);
+                categoryRepository, userService, new CsvStatementParser(), clock, budgetAlertService);
 
         user = TestFixtures.user(1L);
         account = TestFixtures.account(10L, user);
@@ -160,6 +164,8 @@ class TransactionImportServiceTest {
         assertThat(captor.getValue()).hasSize(2);
         assertThat(captor.getValue().get(0).getAccount()).isEqualTo(account);
         assertThat(captor.getValue().get(1).getType()).isEqualTo(TransactionType.INCOME);
+        // Checagem centralizada de alertas: uma vez só, depois do lote.
+        verify(budgetAlertService).checkAfterExpenseChange(eq(user), anyCollection());
     }
 
     @Test

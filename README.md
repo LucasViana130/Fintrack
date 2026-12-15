@@ -36,6 +36,7 @@ A interface em React fica no repositório [fintrack-web](https://github.com/Luca
 - **Exportação em CSV** — download das transações com os mesmos filtros da listagem, em formato pt-BR (separador `;`, despesa negativa, BOM para o Excel). O arquivo pode ser reimportado pela importação de extrato; acima de 10.000 linhas a API pede para estreitar os filtros em vez de truncar. PDF ficou de fora de propósito: sem biblioteca nova sairia malfeito, e o CSV serve para planilha, backup e reimportação.
 - **Perfil** — troca de nome e de senha; trocar a senha exige a senha atual e revoga todas as sessões.
 - **Recuperação de senha** — link de uso único enviado por e-mail (Brevo, plano gratuito), válido por 1 hora, com o token guardado só como hash. A resposta ao pedido é sempre genérica, exista a conta ou não, e redefinir a senha revoga todas as sessões.
+- **Alertas de orçamento por e-mail** — opcional, desligado por padrão e ligado nas configurações. Ao cruzar 80% ou atingir 100% do limite mensal de uma categoria, chega um e-mail por categoria, faixa e mês, sem repetição. A checagem é centralizada: transação manual, importação, parcelamento e geração de recorrentes passam pelo mesmo cálculo, consolidado por operação para não virar enxurrada.
 
 ## Arquitetura
 
@@ -57,7 +58,7 @@ A ordem dos filtros é deliberada: o ID de correlação entra primeiro, para at�
 
 ### Modelo de dados
 
-O schema é versionado com Flyway (`src/main/resources/db/migration`, V1 a V13) e o Hibernate roda em modo `validate`: ele confere se as entidades batem com o banco, mas nunca altera o schema por conta própria.
+O schema é versionado com Flyway (`src/main/resources/db/migration`, V1 a V14) e o Hibernate roda em modo `validate`: ele confere se as entidades batem com o banco, mas nunca altera o schema por conta própria.
 
 ```mermaid
 erDiagram
@@ -223,9 +224,9 @@ Não existe perfil padrão de propósito: se um deploy esquecer de declarar o pe
 | `AUTH_RATE_LIMIT_REFRESH_MAX` | Não | `60` | Renovações de sessão por IP na janela |
 | `AUTH_RATE_LIMIT_FORGOT_PASSWORD_MAX` | Não | `5` | Pedidos de recuperação de senha por IP na janela |
 | `AUTH_RATE_LIMIT_RESET_PASSWORD_MAX` | Não | `10` | Redefinições de senha por IP na janela |
-| `BREVO_API_KEY` | Para enviar e-mail | — | Chave da API do Brevo (recuperação de senha); sem ela, nenhum e-mail sai e o log avisa |
+| `BREVO_API_KEY` | Para enviar e-mail | — | Chave da API do Brevo (recuperação de senha e alertas); sem ela, nenhum e-mail sai e o log avisa |
 | `MAIL_FROM_EMAIL` | Para enviar e-mail | — | Remetente verificado no Brevo |
-| `MAIL_FROM_NAME` | Não | `FinTrack` | Nome do remetente do e-mail de recuperação |
+| `MAIL_FROM_NAME` | Não | `FinTrack` | Nome do remetente dos e-mails |
 | `FRONTEND_URL` | Não | site em produção | Base do link de redefinição enviado por e-mail |
 | `AUTH_RATE_LIMIT_WINDOW_MINUTES` | Não | `5` | Janela do rate limit, em minutos |
 | `SPRING_PROFILES_ACTIVE` | Não | — | `dev` localmente, `prod` no deploy |
@@ -246,6 +247,7 @@ Todos os endpoints de `/api` exigem `Authorization: Bearer <token>`, exceto cada
 | `POST /api/auth/forgot-password` | Pede o link de recuperação; resposta sempre genérica |
 | `POST /api/auth/reset-password` | Redefine a senha com o token do link e revoga as sessões |
 | `GET` / `PUT /api/users/me` | Perfil do usuário logado |
+| `GET` / `PUT /api/alert-preferences` | Preferências de alertas por e-mail |
 | `POST` `GET` `PUT` `DELETE /api/accounts` | CRUD de contas (listagem já traz o saldo) |
 | `POST` `GET` `PUT` `DELETE /api/categories` | CRUD de categorias |
 | `POST` `GET` `PUT` `DELETE /api/transactions` | CRUD de transações, com filtros e paginação |
@@ -327,5 +329,5 @@ src/main/java/com/projeto/fintrack
 
 src/main/resources
 ├── application*.yml   configuração comum e por perfil
-└── db/migration      migrations do Flyway (V1 a V13)
+└── db/migration      migrations do Flyway (V1 a V14)
 ```

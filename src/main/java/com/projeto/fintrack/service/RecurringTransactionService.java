@@ -20,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -52,6 +53,7 @@ public class RecurringTransactionService {
     private final CategoryRepository categoryRepository;
     private final UserService userService;
     private final Clock clock;
+    private final BudgetAlertService budgetAlertService;
 
     @Transactional
     public RecurringTransactionResponse create(RecurringTransactionRequest request) {
@@ -78,7 +80,8 @@ public class RecurringTransactionService {
 
         // Já gera o que estiver vencido desde o mês inicial, para o
         // lançamento aparecer na hora em vez de só na próxima listagem.
-        generateDueFor(saved);
+        budgetAlertService.checkAfterExpenseChange(
+                user, BudgetAlertService.affectedBy(generateDueFor(saved)));
 
         return toResponse(saved);
     }
@@ -121,7 +124,8 @@ public class RecurringTransactionService {
         }
 
         RecurringTransaction saved = recurringRepository.save(recurring);
-        generateDueFor(saved);
+        budgetAlertService.checkAfterExpenseChange(
+                user, BudgetAlertService.affectedBy(generateDueFor(saved)));
         return toResponse(saved);
     }
 
@@ -142,10 +146,15 @@ public class RecurringTransactionService {
      */
     @Transactional
     public void generateDue(User user) {
+        // Gera tudo primeiro e checa alertas uma vez só no fim: o
+        // catch-up de vários meses/regras não pode virar enxurrada.
+        List<Transaction> generated = new ArrayList<>();
         for (RecurringTransaction recurring
                 : recurringRepository.findByUserIdAndActiveTrue(user.getId())) {
-            generateDueFor(recurring);
+            generated.addAll(generateDueFor(recurring));
         }
+        budgetAlertService.checkAfterExpenseChange(
+                user, BudgetAlertService.affectedBy(generated));
     }
 
     /**
@@ -153,10 +162,11 @@ public class RecurringTransactionService {
      * corrente cuja data de ocorrência já chegou e que ainda não tem
      * transação. Meses futuros nunca são gerados antecipadamente.
      */
-    private void generateDueFor(RecurringTransaction recurring) {
+    private List<Transaction> generateDueFor(RecurringTransaction recurring) {
         if (!Boolean.TRUE.equals(recurring.getActive())) {
-            return;
+            return List.of();
         }
+        List<Transaction> generated = new ArrayList<>();
 
         LocalDate today = LocalDate.now(clock);
         YearMonth currentMonth = YearMonth.from(today);
@@ -169,7 +179,7 @@ public class RecurringTransactionService {
             LocalDate occurrenceDate = occurrenceDate(month, recurring.getDayOfMonth());
 
             if (!occurrenceDate.isAfter(today) && !alreadyGenerated.contains(referenceMonth)) {
-                transactionRepository.save(Transaction.builder()
+                generated.add(transactionRepository.save(Transaction.builder()
                         .user(recurring.getUser())
                         .account(recurring.getAccount())
                         .category(recurring.getCategory())
@@ -179,10 +189,11 @@ public class RecurringTransactionService {
                         .date(occurrenceDate)
                         .recurring(recurring)
                         .referenceMonth(referenceMonth)
-                        .build());
+                        .build()));
             }
             month = month.plusMonths(1);
         }
+        return generated;
     }
 
     /** Dia 31 em fevereiro vira 28 (ou 29 em ano bissexto). */
