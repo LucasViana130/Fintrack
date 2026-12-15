@@ -36,6 +36,7 @@ A interface em React fica no repositório [fintrack-web](https://github.com/Luca
 - **Exportação em CSV** — download das transações com os mesmos filtros da listagem, em formato pt-BR (separador `;`, despesa negativa, BOM para o Excel). O arquivo pode ser reimportado pela importação de extrato; acima de 10.000 linhas a API pede para estreitar os filtros em vez de truncar. PDF ficou de fora de propósito: sem biblioteca nova sairia malfeito, e o CSV serve para planilha, backup e reimportação.
 - **Perfil** — troca de nome e de senha; trocar a senha exige a senha atual e revoga todas as sessões.
 - **Recuperação de senha** — link de uso único enviado por e-mail (Brevo, plano gratuito), válido por 1 hora, com o token guardado só como hash. A resposta ao pedido é sempre genérica, exista a conta ou não, e redefinir a senha revoga todas as sessões.
+- **Alertas de recorrentes por e-mail** — opcional, desligado por padrão. Uma vez por dia, um workflow agendado do GitHub Actions acorda a API e dispara a checagem interna: quem ligou o alerta recebe um e-mail agrupado com as recorrentes vencendo em até 2 dias, sem repetir aviso da mesma ocorrência.
 - **Alertas de orçamento por e-mail** — opcional, desligado por padrão e ligado nas configurações. Ao cruzar 80% ou atingir 100% do limite mensal de uma categoria, chega um e-mail por categoria, faixa e mês, sem repetição. A checagem é centralizada: transação manual, importação, parcelamento e geração de recorrentes passam pelo mesmo cálculo, consolidado por operação para não virar enxurrada.
 
 ## Arquitetura
@@ -225,6 +226,7 @@ Não existe perfil padrão de propósito: se um deploy esquecer de declarar o pe
 | `AUTH_RATE_LIMIT_FORGOT_PASSWORD_MAX` | Não | `5` | Pedidos de recuperação de senha por IP na janela |
 | `AUTH_RATE_LIMIT_RESET_PASSWORD_MAX` | Não | `10` | Redefinições de senha por IP na janela |
 | `BREVO_API_KEY` | Para enviar e-mail | — | Chave da API do Brevo (recuperação de senha e alertas); sem ela, nenhum e-mail sai e o log avisa |
+| `INTERNAL_ALERT_SECRET` | Para a checagem diária | — | Segredo do endpoint interno de alertas; o mesmo valor vai como secret do repositório no GitHub. Sem ele, o endpoint responde 404 e a checagem diária não roda |
 | `MAIL_FROM_EMAIL` | Para enviar e-mail | — | Remetente verificado no Brevo |
 | `MAIL_FROM_NAME` | Não | `FinTrack` | Nome do remetente dos e-mails |
 | `FRONTEND_URL` | Não | site em produção | Base do link de redefinição enviado por e-mail |
@@ -248,6 +250,7 @@ Todos os endpoints de `/api` exigem `Authorization: Bearer <token>`, exceto cada
 | `POST /api/auth/reset-password` | Redefine a senha com o token do link e revoga as sessões |
 | `GET` / `PUT /api/users/me` | Perfil do usuário logado |
 | `GET` / `PUT /api/alert-preferences` | Preferências de alertas por e-mail |
+| `POST /internal/alerts/daily` | Checagem diária de alertas (interno, segredo no cabeçalho `X-Internal-Secret`) |
 | `POST` `GET` `PUT` `DELETE /api/accounts` | CRUD de contas (listagem já traz o saldo) |
 | `POST` `GET` `PUT` `DELETE /api/categories` | CRUD de categorias |
 | `POST` `GET` `PUT` `DELETE /api/transactions` | CRUD de transações, com filtros e paginação |
@@ -292,7 +295,7 @@ A documentação interativa completa (Swagger) fica disponível no perfil `dev`.
 ./mvnw verify   # unitários + integração (Testcontainers) + cobertura JaCoCo
 ```
 
-São 204 testes unitários cobrindo services, parser de CSV, filtros de segurança e observabilidade, com relógio injetável nos testes que dependem de data. Os testes de integração sobem um PostgreSQL real via Testcontainers e validam a aplicação inteira, incluindo as migrations. O relatório de cobertura do JaCoCo sai em `target/site/jacoco`.
+São 230 testes unitários cobrindo services, parser de CSV, filtros de segurança e observabilidade, com relógio injetável nos testes que dependem de data. Os testes de integração sobem um PostgreSQL real via Testcontainers e validam a aplicação inteira, incluindo as migrations. O relatório de cobertura do JaCoCo sai em `target/site/jacoco`.
 
 O CI (GitHub Actions) roda a cada push e pull request com três jobs: testes unitários e de integração, build da imagem Docker e um smoke test que sobe o `docker-compose` de verdade e espera o readiness responder. O deploy no Render é automático a cada push na `main`.
 

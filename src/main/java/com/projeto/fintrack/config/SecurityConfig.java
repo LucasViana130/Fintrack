@@ -59,6 +59,13 @@ public class SecurityConfig {
                         // está exposto, ver application.yml.
                         .requestMatchers(HttpMethod.GET,
                                 "/actuator/health", "/actuator/health/**", "/actuator/info").permitAll()
+                        // Endpoint interno das checagens diárias de alerta:
+                        // quem chama é o workflow agendado do GitHub Actions,
+                        // sem usuário logado. A credencial é o segredo
+                        // compartilhado no cabeçalho X-Internal-Secret,
+                        // conferido no controller; sem segredo configurado
+                        // no ambiente, a rota responde 404.
+                        .requestMatchers(HttpMethod.POST, "/internal/alerts/daily").permitAll()
                         .anyRequest().authenticated()
                 )
                 .exceptionHandling(e -> e

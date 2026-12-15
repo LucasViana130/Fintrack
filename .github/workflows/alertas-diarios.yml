@@ -1,0 +1,80 @@
+# Checagem diária de alertas por e-mail.
+#
+# Por que este workflow existe: a API roda numa instância gratuita do
+# Render que hiberna sem uso, então nenhum agendador interno é
+# confiável. O relógio mora aqui: uma vez por dia o GitHub Actions
+# acorda a API e chama o endpoint interno protegido, que avisa as
+# recorrentes vencendo em até 2 dias de quem ligou o alerta. O resumo
+# mensal, quando existir, entra na mesma chamada.
+#
+# Configuração necessária (uma vez só): criar o secret
+# INTERNAL_ALERT_SECRET neste repositório (Settings > Secrets and
+# variables > Actions) e a variável de ambiente INTERNAL_ALERT_SECRET
+# no serviço do Render, com o MESMO valor longo e aleatório. Sem o
+# secret aqui, o workflow falha avisando; sem a variável no Render, o
+# endpoint responde 404.
+#
+# Chamar duas vezes no mesmo dia é seguro: a API controla os envios e
+# não manda o mesmo alerta em dobro. Por isso também dá para disparar
+# manualmente em Actions > Alertas diários > Run workflow, para testar.
+
+name: Alertas diários
+
+on:
+  schedule:
+    # 12h UTC = 9h de Brasília (o Brasil não tem mais horário de
+    # verão, então o deslocamento é fixo). O GitHub pode atrasar
+    # execuções agendadas em alguns minutos; a janela de aviso da API
+    # (hoje até +2 dias) absorve esse atraso sem perder ocorrência.
+    - cron: "0 12 * * *"
+  workflow_dispatch:
+
+# O workflow só faz uma chamada HTTP: nenhuma permissão no
+# repositório é necessária.
+permissions: {}
+
+jobs:
+  checagem-diaria:
+    name: Disparar checagem diária de alertas
+    runs-on: ubuntu-latest
+    steps:
+      - name: Chamar o endpoint interno (acordando a API)
+        env:
+          INTERNAL_ALERT_SECRET: ${{ secrets.INTERNAL_ALERT_SECRET }}
+          API_URL: https://fintrack-api-xgyn.onrender.com
+        run: |
+          if [ -z "$INTERNAL_ALERT_SECRET" ]; then
+            echo "::error::Secret INTERNAL_ALERT_SECRET não configurado neste repositório."
+            echo "Crie em Settings > Secrets and variables > Actions, com o mesmo valor da variável INTERNAL_ALERT_SECRET no Render."
+            exit 1
+          fi
+
+          # A instância gratuita hiberna e a primeira requisição pode
+          # levar ~1 minuto (às vezes mais) só para acordar. Tentamos
+          # com paciência: cada tentativa espera até 2 minutos e
+          # repetimos por até ~10 minutos antes de desistir. Repetir é
+          # seguro porque a checagem é idempotente.
+          for tentativa in $(seq 1 10); do
+            echo "Tentativa $tentativa..."
+            codigo=$(curl -s -o /tmp/resposta.json -w "%{http_code}" \
+              --max-time 120 \
+              -X POST "$API_URL/internal/alerts/daily" \
+              -H "X-Internal-Secret: $INTERNAL_ALERT_SECRET" || echo "000")
+            echo "HTTP $codigo"
+            if [ "$codigo" = "200" ]; then
+              echo "Checagem diária concluída:"
+              cat /tmp/resposta.json
+              echo
+              exit 0
+            fi
+            if [ "$codigo" = "401" ] || [ "$codigo" = "404" ]; then
+              # Segredo errado (401) ou variável ausente no Render
+              # (404) não se resolve tentando de novo.
+              echo "::error::A API recusou a chamada (HTTP $codigo). Confira se o secret do GitHub e a variável INTERNAL_ALERT_SECRET no Render têm o mesmo valor."
+              exit 1
+            fi
+            sleep 30
+          done
+
+          echo "::error::A API não respondeu 200 após várias tentativas. Confira o serviço no Render."
+          exit 1

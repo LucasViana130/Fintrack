@@ -204,3 +204,11 @@ application:
     # Para onde o link do e-mail aponta: a tela de redefinição do
     # frontend. O padrão é o deploy atual na Vercel.
     frontend-url: ${FRONTEND_URL:https://fintrack-web-rosy.vercel.app}
+  internal:
+    # Segredo do endpoint interno das checagens diárias de alerta
+    # (POST /internal/alerts/daily), chamado pelo workflow agendado
+    # do GitHub Actions. O mesmo valor precisa existir como secret
+    # INTERNAL_ALERT_SECRET no repositório do GitHub e como variável
+    # aqui no Render. Sem ele, o endpoint responde 404 e nenhuma
+    # checagem diária roda. Use um valor longo e aleatório.
+    alert-secret: ${INTERNAL_ALERT_SECRET:}

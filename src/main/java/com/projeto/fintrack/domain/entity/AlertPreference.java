@@ -11,9 +11,9 @@ import java.time.LocalDateTime;
  *
  * <p>Uma linha por usuário, criada só quando ele altera algo nas
  * configurações. Usuário sem linha está com tudo desligado: alerta é
- * opt-in, ninguém recebe e-mail que não pediu. As opções de
- * recorrentes e resumo mensal já existem aqui para as próximas
- * fatias; por enquanto só o alerta de orçamento dispara envio.
+ * opt-in, ninguém recebe e-mail que não pediu. Orçamento e
+ * recorrentes já disparam envio; o resumo mensal já tem a coluna
+ * esperando a vez dele.
  */
 @Entity
 @Table(name = "alert_preferences")
