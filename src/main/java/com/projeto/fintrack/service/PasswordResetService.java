@@ -99,7 +99,7 @@ public class PasswordResetService {
         this.tokenValidity = Duration.ofMinutes(expirationMinutes);
         this.maxEmailsPerHour = maxEmailsPerHour;
         // Sem barra no fim, para montar o link sem "//reset-password".
-        this.frontendUrl = frontendUrl.replaceAll("/+$", "");
+        this.frontendUrl = semBarrasFinais(frontendUrl);
     }
 
     /**
@@ -203,5 +203,15 @@ public class PasswordResetService {
 
     private LocalDateTime now() {
         return LocalDateTime.now(clock);
+    }
+
+    // Remove as barras do fim da URL sem regex: o padrão "/+$" tem
+    // custo super-linear em entradas longas (apontamento do Sonar).
+    private static String semBarrasFinais(String url) {
+        int fim = url.length();
+        while (fim > 0 && url.charAt(fim - 1) == '/') {
+            fim--;
+        }
+        return url.substring(0, fim);
     }
 }

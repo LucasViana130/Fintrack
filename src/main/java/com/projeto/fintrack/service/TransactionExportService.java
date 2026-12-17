@@ -19,6 +19,7 @@ import java.text.NumberFormat;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 
@@ -63,6 +64,27 @@ public class TransactionExportService {
 
     /** Arquivo pronto para download: nome sugerido e conteúdo. */
     public record ExportedCsv(String filename, byte[] content) {
+
+        // Record com array: o equals/hashCode gerados comparariam o
+        // array por referência, não pelo conteúdo. Sobrescrever com
+        // Arrays.* faz dois arquivos iguais serem iguais de verdade.
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof ExportedCsv outro
+                    && filename.equals(outro.filename)
+                    && Arrays.equals(content, outro.content);
+        }
+
+        @Override
+        public int hashCode() {
+            return 31 * filename.hashCode() + Arrays.hashCode(content);
+        }
+
+        @Override
+        public String toString() {
+            return "ExportedCsv[filename=" + filename
+                    + ", content=" + content.length + " bytes]";
+        }
     }
 
     // Não é readOnly pelo mesmo motivo da listagem: a geração

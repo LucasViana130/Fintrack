@@ -91,7 +91,7 @@ public class RecurringAlertService {
         this.sendRepository = sendRepository;
         this.emailSender = emailSender;
         this.clock = clock;
-        this.frontendUrl = frontendUrl.replaceAll("/+$", "");
+        this.frontendUrl = semBarrasFinais(frontendUrl);
     }
 
     /** Resumo de uma rodada, para o endpoint interno responder. */
@@ -322,5 +322,15 @@ public class RecurringAlertService {
         String dedupKey() {
             return "RECURRING:" + rule.getId() + ":" + month;
         }
+    }
+
+    // Remove as barras do fim da URL sem regex: o padrão "/+$" tem
+    // custo super-linear em entradas longas (apontamento do Sonar).
+    private static String semBarrasFinais(String url) {
+        int fim = url.length();
+        while (fim > 0 && url.charAt(fim - 1) == '/') {
+            fim--;
+        }
+        return url.substring(0, fim);
     }
 }

@@ -34,6 +34,10 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         return http
+                // CSRF desligado de propósito: a API é stateless, a
+                // credencial é o JWT no cabeçalho (não cookie de
+                // sessão), e refresh/logout — as únicas rotas com
+                // cookie — conferem o Origin. Ver ADR 0003.
                 .csrf(AbstractHttpConfigurer::disable)
                 .cors(cors -> {})
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))

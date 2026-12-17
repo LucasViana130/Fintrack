@@ -97,7 +97,7 @@ public class BudgetAlertService {
         this.sendRepository = sendRepository;
         this.emailSender = emailSender;
         this.clock = clock;
-        this.frontendUrl = frontendUrl.replaceAll("/+$", "");
+        this.frontendUrl = semBarrasFinais(frontendUrl);
     }
 
     /** Categoria e mês que uma operação de despesa pode ter afetado. */
@@ -345,5 +345,15 @@ public class BudgetAlertService {
     }
 
     private record Crossing(YearMonth month, int threshold, BigDecimal spent) {
+    }
+
+    // Remove as barras do fim da URL sem regex: o padrão "/+$" tem
+    // custo super-linear em entradas longas (apontamento do Sonar).
+    private static String semBarrasFinais(String url) {
+        int fim = url.length();
+        while (fim > 0 && url.charAt(fim - 1) == '/') {
+            fim--;
+        }
+        return url.substring(0, fim);
     }
 }
