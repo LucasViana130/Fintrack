@@ -8,6 +8,8 @@ Backend de um sistema de controle financeiro pessoal.
 [![Spring Boot](https://img.shields.io/badge/Spring_Boot-3.4-brightgreen?style=flat-square&logo=springboot)](https://spring.io/projects/spring-boot)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-blue?style=flat-square&logo=postgresql)](https://www.postgresql.org/)
 [![CI backend](https://github.com/LucasViana130/Fintrack/actions/workflows/ci.yml/badge.svg)](https://github.com/LucasViana130/Fintrack/actions/workflows/ci.yml)
+[![Quality Gate](https://sonarcloud.io/api/project_badges/measure?project=LucasViana130_Fintrack&metric=alert_status)](https://sonarcloud.io/dashboard?id=LucasViana130_Fintrack)
+[![Coverage](https://sonarcloud.io/api/project_badges/measure?project=LucasViana130_Fintrack&metric=coverage)](https://sonarcloud.io/dashboard?id=LucasViana130_Fintrack)
 [![Deploy](https://img.shields.io/badge/Deploy-Render-46E3B7?style=flat-square&logo=render)](https://render.com)
 
 [Aplicação](https://fintrack-web-rosy.vercel.app) ·
@@ -304,7 +306,7 @@ A documentação interativa completa (Swagger) fica disponível no perfil `dev`.
 
 São 238 testes unitários cobrindo services, parser de CSV, filtros de segurança e observabilidade, com relógio injetável nos testes que dependem de data. Os testes de integração sobem um PostgreSQL real via Testcontainers e validam a aplicação inteira, incluindo as migrations. O relatório de cobertura do JaCoCo sai em `target/site/jacoco`.
 
-O CI (GitHub Actions) roda a cada push e pull request com três jobs: testes unitários e de integração, build da imagem Docker e um smoke test que sobe o `docker-compose` de verdade e espera o readiness responder. O deploy no Render é automático a cada push na `main`.
+O CI (GitHub Actions) roda a cada push e pull request com três jobs: testes unitários e de integração, build da imagem Docker e um smoke test que sobe o `docker-compose` de verdade e espera o readiness responder. Depois dos testes, a análise de qualidade roda no [SonarQube Cloud](https://sonarcloud.io/dashboard?id=LucasViana130_Fintrack), com a cobertura do JaCoCo e quality gate travando o CI. O deploy no Render é automático a cada push na `main`.
 
 ## Decisões técnicas
 

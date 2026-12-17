@@ -36,6 +36,10 @@ jobs:
     steps:
       - name: Baixar o código
         uses: actions/checkout@v7
+        with:
+          # Histórico completo: o Sonar usa o blame para saber o
+          # que é código novo e aplicar o quality gate nele.
+          fetch-depth: 0
 
       # Java 17 é a versão do projeto (pom.xml). O cache guarda as
       # dependências do Maven entre execuções para não baixar tudo de
@@ -77,6 +81,21 @@ jobs:
           path: target/site/jacoco
           if-no-files-found: ignore
           retention-days: 14
+
+      # Análise de qualidade no SonarQube Cloud (gratuito para
+      # repositório público), com o scanner do Maven — o caminho
+      # recomendado para projeto Maven. Roda depois do verify
+      # para reaproveitar as classes compiladas e o jacoco.xml.
+      # As propriedades (organização, projeto, exclusões) estão
+      # no pom.xml; aqui só entra o token, pelo secret do repo.
+      # sonar.qualitygate.wait=true (no pom) faz o passo reprovar
+      # se o quality gate falhar. Em PR vindo de fork o secret não
+      # existe, então o passo é pulado em vez de falhar à toa.
+      - name: Análise SonarQube Cloud
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: ./mvnw -B org.sonarsource.scanner.maven:sonar-maven-plugin:sonar
 
   docker:
     name: Build da imagem Docker
