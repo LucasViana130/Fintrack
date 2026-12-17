@@ -76,6 +76,44 @@ services:
       - "${API_PORT:-8080}:8080"
     restart: unless-stopped
 
+  # Observabilidade local (opcional): Prometheus raspando a API e
+  # Grafana com dashboard provisionado. Ficam atrás do profile
+  # "observability" para o "docker compose up" comum — e o smoke
+  # test do CI — continuarem subindo só banco e API:
+  #
+  #   docker compose --profile observability up --build
+  #
+  # Grafana em http://localhost:3000 (admin/admin, só local),
+  # Prometheus em http://localhost:9090. Produção não expõe
+  # métricas; ver docs/adr/0007-observabilidade-local.md.
+  prometheus:
+    image: prom/prometheus:v3.0.1
+    profiles: ["observability"]
+    depends_on:
+      - api
+    ports:
+      - "${PROMETHEUS_PORT:-9090}:9090"
+    volumes:
+      - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    profiles: ["observability"]
+    depends_on:
+      - prometheus
+    environment:
+      # Credencial descartável de desenvolvimento local, igual às
+      # outras deste arquivo. Nunca reuse fora da sua máquina.
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+    ports:
+      - "${GRAFANA_PORT:-3000}:3000"
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    restart: unless-stopped
+
 volumes:
   # Declarado aqui para o Docker gerenciar o ciclo de vida dele
   # separado dos containers.

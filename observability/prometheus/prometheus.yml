@@ -1,0 +1,13 @@
+# Prometheus local: raspa as métricas da API a cada 15s.
+# Só existe na stack de desenvolvimento (profile "observability"
+# do docker-compose); produção não expõe /actuator/prometheus
+# (ver docs/adr/0007-observabilidade-local.md).
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  - job_name: fintrack-api
+    metrics_path: /actuator/prometheus
+    static_configs:
+      # "api" é o nome do serviço no docker-compose.
+      - targets: ["api:8080"]

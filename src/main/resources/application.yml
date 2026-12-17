@@ -64,6 +64,13 @@ server:
     include-stacktrace: never
 
 management:
+  metrics:
+    tags:
+      # Tags comuns a todas as métricas: permitem filtrar por
+      # aplicação e ambiente no Prometheus/Grafana sem repetir a
+      # informação em cada métrica criada no código.
+      application: fintrack-api
+      environment: ${spring.profiles.active:default}
   endpoints:
     web:
       exposure:

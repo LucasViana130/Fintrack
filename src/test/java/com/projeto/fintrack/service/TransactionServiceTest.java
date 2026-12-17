@@ -79,6 +79,10 @@ class TransactionServiceTest {
     @Mock
     private BudgetAlertService budgetAlertService;
 
+    // Métrica de negócio é só um dublê aqui.
+    @Mock
+    private com.projeto.fintrack.observability.BusinessMetrics businessMetrics;
+
     @InjectMocks
     private TransactionService service;
 

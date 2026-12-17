@@ -12,3 +12,4 @@ Um ADR não é documentação de como o código funciona hoje; é o registro de 
 | [0004](0004-rate-limit-em-memoria.md) | Rate limit em memória nos endpoints de autenticação | Aceito |
 | [0005](0005-parser-csv-proprio.md) | Parser CSV próprio na importação de extrato | Aceito |
 | [0006](0006-saldo-calculado.md) | Saldo calculado a partir de transações e transferências | Aceito |
+| [0007](0007-observabilidade-local.md) | Observabilidade local completa, produção fechada | Aceito |

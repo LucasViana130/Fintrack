@@ -13,6 +13,7 @@ import com.projeto.fintrack.dto.request.TransactionRequest;
 import com.projeto.fintrack.dto.response.PageResponse;
 import com.projeto.fintrack.dto.response.TransactionResponse;
 import com.projeto.fintrack.mapper.TransactionMapper;
+import com.projeto.fintrack.observability.BusinessMetrics;
 import com.projeto.fintrack.repository.AccountRepository;
 import com.projeto.fintrack.repository.CategoryRepository;
 import com.projeto.fintrack.repository.TransactionRepository;
@@ -39,6 +40,7 @@ public class TransactionService {
     private final UserService userService;
     private final RecurringTransactionService recurringTransactionService;
     private final BudgetAlertService budgetAlertService;
+    private final BusinessMetrics businessMetrics;
 
     @Transactional
     public TransactionResponse create(TransactionRequest request) {
@@ -60,6 +62,7 @@ public class TransactionService {
                 .build();
 
         Transaction saved = transactionRepository.save(transaction);
+        businessMetrics.transactionCreated();
         // Checagem centralizada de alertas de orçamento: todo caminho
         // que mexe em despesa passa por ela (ver BudgetAlertService).
         budgetAlertService.checkAfterExpenseChange(

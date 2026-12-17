@@ -1,0 +1,9 @@
+# Dashboard provisionado por arquivo: o JSON em
+# observability/grafana/dashboards é a fonte da verdade e fica
+# versionado junto do código, como qualquer outra configuração.
+apiVersion: 1
+providers:
+  - name: FinTrack
+    type: file
+    options:
+      path: /var/lib/grafana/dashboards

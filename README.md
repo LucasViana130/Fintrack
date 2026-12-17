@@ -295,6 +295,7 @@ A documentação interativa completa (Swagger) fica disponível no perfil `dev`.
 
 - **Health check** do Actuator com grupos separados: `readiness` inclui a conexão com o banco (é ele que o smoke test do CI consulta) e `liveness` olha só o processo. Só `health` e `info` são expostos; o restante do Actuator não responde pela web.
 - **ID de correlação**: toda requisição ganha um `X-Request-Id` — o do cliente, se vier em formato seguro, ou um UUID novo. Ele aparece no cabeçalho da resposta, no corpo dos erros e em cada linha de log da requisição.
+- **Métricas locais**: com `docker compose --profile observability up --build`, um Prometheus raspa `/actuator/prometheus` (exposto só no perfil dev) e um Grafana sobe com dashboard provisionado por arquivo — latência p95 e taxa de erro por rota, heap da JVM, pool de conexões, uptime e métricas de negócio (transações criadas, e-mails enviados). Grafana em `http://localhost:3000` (admin/admin, só local). Em produção o endpoint não existe: expor métrica desfaria a decisão de só abrir `health`/`info` e um coletor externo manteria a instância gratuita acordada — ver o [ADR 0007](docs/adr/0007-observabilidade-local.md).
 - **Logs**: uma linha por requisição com método, caminho (sem query string), status e duração — nunca corpo, senha ou token. Localmente o formato é texto legível; em produção, JSON estruturado (ECS), com o `requestId` como campo pesquisável.
 
 ## Testes e CI
@@ -304,7 +305,7 @@ A documentação interativa completa (Swagger) fica disponível no perfil `dev`.
 ./mvnw verify   # unitários + integração (Testcontainers) + cobertura JaCoCo
 ```
 
-São 238 testes unitários cobrindo services, parser de CSV, filtros de segurança e observabilidade, com relógio injetável nos testes que dependem de data. Os testes de integração sobem um PostgreSQL real via Testcontainers e validam a aplicação inteira, incluindo as migrations. O relatório de cobertura do JaCoCo sai em `target/site/jacoco`.
+São 242 testes unitários cobrindo services, parser de CSV, filtros de segurança e observabilidade, com relógio injetável nos testes que dependem de data. Os testes de integração sobem um PostgreSQL real via Testcontainers e validam a aplicação inteira, incluindo as migrations. O relatório de cobertura do JaCoCo sai em `target/site/jacoco`.
 
 O CI (GitHub Actions) roda a cada push e pull request com três jobs: testes unitários e de integração, build da imagem Docker e um smoke test que sobe o `docker-compose` de verdade e espera o readiness responder. Depois dos testes, a análise de qualidade roda no [SonarQube Cloud](https://sonarcloud.io/dashboard?id=LucasViana130_Fintrack), com a cobertura do JaCoCo e quality gate travando o CI. O deploy no Render é automático a cada push na `main`.
 
@@ -318,6 +319,7 @@ As decisões de arquitetura estão registradas como ADRs em [`docs/adr/`](docs/a
 - [**Rate limit em memória**](docs/adr/0004-rate-limit-em-memoria.md) — janela deslizante por IP nos endpoints de autenticação, sem infraestrutura extra para uma instância só.
 - [**Parser de CSV próprio**](docs/adr/0005-parser-csv-proprio.md) — escrito para o extrato brasileiro, com prévia linha a linha e confirmação tudo ou nada.
 - [**Saldo calculado, sem campo próprio**](docs/adr/0006-saldo-calculado.md) — derivado de transações e transferências na leitura; transferência tem tabela própria e não entra nos relatórios.
+- [**Observabilidade local, produção fechada**](docs/adr/0007-observabilidade-local.md) — Prometheus e Grafana provisionados na stack local; em produção o Actuator continua só com `health`/`info`.
 
 **Schema versionado com Flyway.** Toda mudança de banco é uma migration numerada e imutável; o Hibernate só valida. Isso torna o estado do banco reproduzível em qualquer ambiente e o histórico do schema legível no repositório.
 

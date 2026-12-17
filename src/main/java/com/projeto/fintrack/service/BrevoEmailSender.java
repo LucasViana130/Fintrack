@@ -1,6 +1,7 @@
 package com.projeto.fintrack.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.projeto.fintrack.observability.BusinessMetrics;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.env.Environment;
@@ -56,16 +57,19 @@ public class BrevoEmailSender {
     private final String fromEmail;
     private final String fromName;
     private final HttpClient httpClient;
+    private final BusinessMetrics businessMetrics;
 
     public BrevoEmailSender(
             ObjectMapper objectMapper,
             Environment environment,
+            BusinessMetrics businessMetrics,
             @Value("${application.mail.brevo-api-key:}") String apiKey,
             @Value("${application.mail.from-email:}") String fromEmail,
             @Value("${application.mail.from-name:FinTrack}") String fromName
     ) {
         this.objectMapper = objectMapper;
         this.environment = environment;
+        this.businessMetrics = businessMetrics;
         this.apiKey = apiKey;
         this.fromEmail = fromEmail;
         this.fromName = fromName;
@@ -151,6 +155,7 @@ public class BrevoEmailSender {
                         logContext, response.statusCode());
                 return false;
             }
+            businessMetrics.emailSent();
             return true;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

@@ -63,6 +63,11 @@ public class SecurityConfig {
                         // está exposto, ver application.yml.
                         .requestMatchers(HttpMethod.GET,
                                 "/actuator/health", "/actuator/health/**", "/actuator/info").permitAll()
+                        // O Prometheus local raspa sem token. Esta rota
+                        // só existe no perfil dev: em produção o
+                        // endpoint não é exposto e responde 404 mesmo
+                        // com a permissão aqui (ver ADR 0007).
+                        .requestMatchers(HttpMethod.GET, "/actuator/prometheus").permitAll()
                         // Endpoint interno das checagens diárias de alerta:
                         // quem chama é o workflow agendado do GitHub Actions,
                         // sem usuário logado. A credencial é o segredo

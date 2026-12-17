@@ -48,7 +48,8 @@ management:
       exposure:
         # Reafirmado de propósito, mesmo já estando no arquivo comum:
         # se um dia alguém afrouxar a exposição lá para depurar, a
-        # produção continua expondo só health e info.
+        # produção continua expondo só health e info. O prometheus
+        # do perfil dev nunca entra aqui (ver ADR 0007).
         include: health,info
   endpoint:
     health:

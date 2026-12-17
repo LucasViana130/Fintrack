@@ -24,6 +24,21 @@ springdoc:
     enabled: true
 
 management:
+  endpoints:
+    web:
+      exposure:
+        # Só em desenvolvimento: o Prometheus local raspa as
+        # métricas daqui. Em produção a exposição continua
+        # health,info (ver application-prod.yml e o ADR 0007) —
+        # métrica expõe detalhe interno e um coletor externo ainda
+        # impediria a instância gratuita de hibernar.
+        include: health,info,prometheus
+  metrics:
+    distribution:
+      percentiles-histogram:
+        # Sem histograma não há bucket para o p95 do dashboard;
+        # ligado só em dev, onde o Prometheus raspa.
+        http.server.requests: true
   endpoint:
     health:
       # Em desenvolvimento, mostrar os componentes do health (banco,

@@ -81,6 +81,16 @@
             <artifactId>spring-boot-starter-actuator</artifactId>
         </dependency>
 
+        <!-- Registro Prometheus do Micrometer: publica as métricas em
+             /actuator/prometheus no formato que o Prometheus raspa.
+             O endpoint só é exposto no perfil dev (ver
+             application-dev.yml); em produção nada muda. Versão
+             gerenciada pelo parent do Spring Boot. -->
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-registry-prometheus</artifactId>
+        </dependency>
+
         <!-- PostgreSQL -->
         <dependency>
             <groupId>org.postgresql</groupId>
