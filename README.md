@@ -22,6 +22,12 @@ API REST em Spring Boot que concentra as regras de um controle financeiro pessoa
 
 A interface em React fica no repositório [fintrack-web](https://github.com/LucasViana130/fintrack-web). Em produção, o frontend roda na Vercel, esta API no Render e o PostgreSQL no Neon — os três em planos gratuitos. Como a instância gratuita do Render hiberna após um período sem uso, a primeira requisição depois de um tempo parado pode levar cerca de um minuto.
 
+## Screenshots
+
+Interface em produção, com conta de demonstração e dados fictícios.
+
+![Dashboard do FinTrack](https://raw.githubusercontent.com/LucasViana130/fintrack-web/main/docs/screenshots/dashboard.png)
+
 ## Funcionalidades
 
 - **Contas** — corrente, poupança, dinheiro e cartão de crédito, com saldo calculado a partir das transações e transferências.
