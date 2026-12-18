@@ -12,9 +12,44 @@ import java.util.Optional;
 
 public interface AccountRepository extends JpaRepository<Account, Long> {
 
-    List<Account> findByUserIdAndActiveTrue(Long userId);
+    // Contas próprias ativas, já com o dono carregado (a resposta da
+    // listagem mostra o nome dele) e em ordem estável de criação.
+    @Query("""
+            SELECT a FROM Account a
+            JOIN FETCH a.user
+            WHERE a.user.id = :userId
+              AND a.active = true
+            ORDER BY a.id
+            """)
+    List<Account> findByUserIdAndActiveTrue(@Param("userId") Long userId);
 
     Optional<Account> findByIdAndUserId(Long id, Long userId);
+
+    // Conta pelo id, com o dono carregado, sem filtrar por quem pede:
+    // quem decide se a pessoa pode ver é o AccountAccessService, que
+    // precisa enxergar também a conta compartilhada com ela.
+    @Query("""
+            SELECT a FROM Account a
+            JOIN FETCH a.user
+            WHERE a.id = :id
+            """)
+    Optional<Account> findByIdWithOwner(@Param("id") Long id);
+
+    // Ids das contas ativas que a pessoa enxerga: as dela ou aquelas
+    // em que ela é convidada. O EXISTS mantém a regra de visibilidade
+    // dentro da consulta — as fatias seguintes (transações, relatórios)
+    // reusam este mesmo predicado nas consultas delas, em vez de cada
+    // uma montar a própria lista de ids em memória.
+    @Query("""
+            SELECT a.id FROM Account a
+            WHERE a.active = true
+              AND (a.user.id = :userId
+                   OR EXISTS (SELECT s FROM AccountShare s
+                              WHERE s.account = a
+                                AND s.user.id = :userId))
+            ORDER BY a.id
+            """)
+    List<Long> findAccessibleAccountIds(@Param("userId") Long userId);
 
     boolean existsByNameAndUserIdAndActiveTrue(String name, Long userId);
 

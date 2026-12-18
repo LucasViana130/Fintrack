@@ -30,7 +30,7 @@ public class AccountController {
     }
 
     @GetMapping
-    @Operation(summary = "Listar todas as contas ativas")
+    @Operation(summary = "Listar contas ativas próprias e compartilhadas")
     public List<AccountResponse> listAll() {
         return accountService.listAll();
     }

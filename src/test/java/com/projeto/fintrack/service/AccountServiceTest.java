@@ -2,13 +2,16 @@ package com.projeto.fintrack.service;
 
 import com.projeto.fintrack.domain.entity.Account;
 import com.projeto.fintrack.domain.entity.User;
+import com.projeto.fintrack.domain.enums.AccountRole;
 import com.projeto.fintrack.domain.enums.AccountType;
 import com.projeto.fintrack.domain.exception.BusinessException;
+import com.projeto.fintrack.domain.exception.ForbiddenException;
 import com.projeto.fintrack.domain.exception.ResourceNotFoundException;
 import com.projeto.fintrack.dto.request.AccountRequest;
 import com.projeto.fintrack.dto.response.AccountResponse;
 import com.projeto.fintrack.mapper.AccountMapper;
 import com.projeto.fintrack.repository.AccountRepository;
+import com.projeto.fintrack.service.AccountAccessService.AccountAccess;
 import com.projeto.fintrack.support.TestFixtures;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -21,7 +24,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
 import java.util.List;
-import java.util.Optional;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -36,7 +39,10 @@ import static org.mockito.Mockito.verify;
  * <p>Regras centrais: nome único entre as contas <em>ativas</em> do mesmo
  * usuário, tipo imutável depois da criação (regra da Fase 1) e listagem
  * com saldos buscados numa consulta agrupada só — conta sem transações
- * aparece com saldo zero, não some da lista.
+ * aparece com saldo zero, não some da lista. A autorização em si
+ * (dono/editor/leitor/terceiro) é do AccountAccessService e tem testes
+ * próprios; aqui conferimos que cada operação pede o papel certo e
+ * repassa papel e marca de compartilhada para a resposta.
  */
 @ExtendWith(MockitoExtension.class)
 class AccountServiceTest {
@@ -47,6 +53,8 @@ class AccountServiceTest {
     private AccountMapper accountMapper;
     @Mock
     private UserService userService;
+    @Mock
+    private AccountAccessService accountAccessService;
 
     @InjectMocks
     private AccountService service;
@@ -73,7 +81,8 @@ class AccountServiceTest {
                 .willReturn(false);
         given(accountRepository.save(any(Account.class))).willReturn(saved);
         given(accountRepository.calculateBalance(10L)).willReturn(BigDecimal.ZERO);
-        given(accountMapper.toResponseWithBalance(saved, BigDecimal.ZERO)).willReturn(expected);
+        given(accountMapper.toResponseWithBalance(saved, BigDecimal.ZERO, AccountRole.OWNER, false))
+                .willReturn(expected);
 
         AccountResponse result = service.create(request);
 
@@ -107,12 +116,14 @@ class AccountServiceTest {
     void update_validRequest_updatesNameAndDescription() {
         AccountRequest request = new AccountRequest("Conta Salário", AccountType.CHECKING, "Nova descrição");
         AccountResponse expected = response(10L, "Conta Salário", new BigDecimal("500.00"));
-        given(accountRepository.findByIdAndUserId(10L, 1L)).willReturn(Optional.of(account));
+        given(accountAccessService.requireOwner(10L, user))
+                .willReturn(new AccountAccess(account, AccountRole.OWNER));
         given(accountRepository.existsByNameAndUserIdAndActiveTrue("Conta Salário", 1L))
                 .willReturn(false);
         given(accountRepository.save(account)).willReturn(account);
         given(accountRepository.calculateBalance(10L)).willReturn(new BigDecimal("500.00"));
-        given(accountMapper.toResponseWithBalance(account, new BigDecimal("500.00")))
+        given(accountMapper.toResponseWithBalance(
+                        account, new BigDecimal("500.00"), AccountRole.OWNER, false))
                 .willReturn(expected);
 
         AccountResponse result = service.update(10L, request);
@@ -127,7 +138,8 @@ class AccountServiceTest {
     @DisplayName("rejeita atualização para nome já usado por outra conta ativa")
     void update_nameConflict_throwsBusinessException() {
         AccountRequest request = new AccountRequest("Poupança", AccountType.CHECKING, null);
-        given(accountRepository.findByIdAndUserId(10L, 1L)).willReturn(Optional.of(account));
+        given(accountAccessService.requireOwner(10L, user))
+                .willReturn(new AccountAccess(account, AccountRole.OWNER));
         given(accountRepository.existsByNameAndUserIdAndActiveTrue("Poupança", 1L))
                 .willReturn(true);
 
@@ -143,10 +155,12 @@ class AccountServiceTest {
         // A tela reenvia o nome atual ao editar a descrição; mudar só a
         // caixa das letras não pode disparar a checagem de duplicidade.
         AccountRequest request = new AccountRequest("CONTA CORRENTE", AccountType.CHECKING, "Outra descrição");
-        given(accountRepository.findByIdAndUserId(10L, 1L)).willReturn(Optional.of(account));
+        given(accountAccessService.requireOwner(10L, user))
+                .willReturn(new AccountAccess(account, AccountRole.OWNER));
         given(accountRepository.save(account)).willReturn(account);
         given(accountRepository.calculateBalance(10L)).willReturn(BigDecimal.ZERO);
-        given(accountMapper.toResponseWithBalance(account, BigDecimal.ZERO))
+        given(accountMapper.toResponseWithBalance(
+                        account, BigDecimal.ZERO, AccountRole.OWNER, false))
                 .willReturn(response(10L, "CONTA CORRENTE", BigDecimal.ZERO));
 
         service.update(10L, request);
@@ -159,7 +173,8 @@ class AccountServiceTest {
     @DisplayName("rejeita alteração do tipo da conta após a criação")
     void update_differentType_throwsBusinessException() {
         AccountRequest request = new AccountRequest("Conta Corrente", AccountType.SAVINGS, null);
-        given(accountRepository.findByIdAndUserId(10L, 1L)).willReturn(Optional.of(account));
+        given(accountAccessService.requireOwner(10L, user))
+                .willReturn(new AccountAccess(account, AccountRole.OWNER));
 
         assertThatThrownBy(() -> service.update(10L, request))
                 .isInstanceOf(BusinessException.class)
@@ -169,9 +184,10 @@ class AccountServiceTest {
     }
 
     @Test
-    @DisplayName("conta de outro usuário resulta em não encontrada na atualização")
-    void update_accountFromAnotherUser_throwsResourceNotFound() {
-        given(accountRepository.findByIdAndUserId(10L, 1L)).willReturn(Optional.empty());
+    @DisplayName("conta de terceiro resulta em não encontrada na atualização")
+    void update_accountFromOutsider_throwsResourceNotFound() {
+        given(accountAccessService.requireOwner(10L, user))
+                .willThrow(new ResourceNotFoundException("Conta", 10L));
 
         assertThatThrownBy(() -> service.update(10L, TestFixtures.accountRequest()))
                 .isInstanceOf(ResourceNotFoundException.class)
@@ -185,9 +201,11 @@ class AccountServiceTest {
     @DisplayName("busca a conta do usuário com o saldo")
     void findById_existing_returnsAccountWithBalance() {
         AccountResponse expected = response(10L, "Conta Corrente", new BigDecimal("-150.00"));
-        given(accountRepository.findByIdAndUserId(10L, 1L)).willReturn(Optional.of(account));
+        given(accountAccessService.requireAccess(10L, user, AccountRole.VIEWER))
+                .willReturn(new AccountAccess(account, AccountRole.OWNER));
         given(accountRepository.calculateBalance(10L)).willReturn(new BigDecimal("-150.00"));
-        given(accountMapper.toResponseWithBalance(account, new BigDecimal("-150.00")))
+        given(accountMapper.toResponseWithBalance(
+                        account, new BigDecimal("-150.00"), AccountRole.OWNER, false))
                 .willReturn(expected);
 
         assertThat(service.findById(10L)).isEqualTo(expected);
@@ -196,7 +214,8 @@ class AccountServiceTest {
     @Test
     @DisplayName("desativar marca a conta como inativa e salva")
     void deactivate_existing_setsActiveFalseAndSaves() {
-        given(accountRepository.findByIdAndUserId(10L, 1L)).willReturn(Optional.of(account));
+        given(accountAccessService.requireOwner(10L, user))
+                .willReturn(new AccountAccess(account, AccountRole.OWNER));
 
         service.deactivate(10L);
 
@@ -205,9 +224,10 @@ class AccountServiceTest {
     }
 
     @Test
-    @DisplayName("desativar conta de outro usuário resulta em não encontrada")
-    void deactivate_accountFromAnotherUser_throwsResourceNotFound() {
-        given(accountRepository.findByIdAndUserId(10L, 1L)).willReturn(Optional.empty());
+    @DisplayName("desativar conta de terceiro resulta em não encontrada")
+    void deactivate_accountFromOutsider_throwsResourceNotFound() {
+        given(accountAccessService.requireOwner(10L, user))
+                .willThrow(new ResourceNotFoundException("Conta", 10L));
 
         assertThatThrownBy(() -> service.deactivate(10L))
                 .isInstanceOf(ResourceNotFoundException.class)
@@ -221,17 +241,22 @@ class AccountServiceTest {
         Account withTransactions = TestFixtures.account(10L, user);
         Account withoutTransactions = TestFixtures.account(11L, user);
         withoutTransactions.setName("Poupança");
-        given(accountRepository.findByUserIdAndActiveTrue(1L))
-                .willReturn(List.of(withTransactions, withoutTransactions));
+        given(accountAccessService.listAccessible(user)).willReturn(List.of(
+                new AccountAccess(withTransactions, AccountRole.OWNER),
+                new AccountAccess(withoutTransactions, AccountRole.OWNER)));
+        given(accountAccessService.sharedAccountIds(List.of(10L, 11L)))
+                .willReturn(Set.of());
         // A consulta agrupada só devolve linhas de contas com transações;
         // a conta 11 não aparece e deve entrar com saldo zero.
         given(accountRepository.calculateBalances(List.of(10L, 11L)))
                 .willReturn(List.<Object[]>of(new Object[]{10L, new BigDecimal("-150.00")}));
         AccountResponse first = response(10L, "Conta Corrente", new BigDecimal("-150.00"));
         AccountResponse second = response(11L, "Poupança", BigDecimal.ZERO);
-        given(accountMapper.toResponseWithBalance(withTransactions, new BigDecimal("-150.00")))
+        given(accountMapper.toResponseWithBalance(
+                        withTransactions, new BigDecimal("-150.00"), AccountRole.OWNER, false))
                 .willReturn(first);
-        given(accountMapper.toResponseWithBalance(withoutTransactions, BigDecimal.ZERO))
+        given(accountMapper.toResponseWithBalance(
+                        withoutTransactions, BigDecimal.ZERO, AccountRole.OWNER, false))
                 .willReturn(second);
 
         List<AccountResponse> result = service.listAll();
@@ -245,15 +270,106 @@ class AccountServiceTest {
     @Test
     @DisplayName("usuário sem contas recebe lista vazia sem consultar saldos")
     void listAll_noAccounts_returnsEmptyWithoutBalanceQuery() {
-        given(accountRepository.findByUserIdAndActiveTrue(1L)).willReturn(List.of());
+        given(accountAccessService.listAccessible(user)).willReturn(List.of());
 
         assertThat(service.listAll()).isEmpty();
         verify(accountRepository, never()).calculateBalances(any());
     }
 
+    // ---------- compartilhamento: leitura e ações do dono ----------
+
+    @Test
+    @DisplayName("leitor detalha a conta compartilhada com papel e marca de compartilhada")
+    void findById_viewerOnSharedAccount_returnsViewerRoleAndSharedFlag() {
+        User owner = TestFixtures.user(99L);
+        Account shared = TestFixtures.account(10L, owner);
+        AccountResponse expected = new AccountResponse(10L, "Conta Corrente",
+                AccountType.CHECKING, "Conta principal", true, BigDecimal.ZERO, null,
+                AccountRole.VIEWER, owner.getName(), true);
+        given(accountAccessService.requireAccess(10L, user, AccountRole.VIEWER))
+                .willReturn(new AccountAccess(shared, AccountRole.VIEWER));
+        given(accountRepository.calculateBalance(10L)).willReturn(BigDecimal.ZERO);
+        given(accountAccessService.isShared(10L)).willReturn(true);
+        given(accountMapper.toResponseWithBalance(
+                        shared, BigDecimal.ZERO, AccountRole.VIEWER, true))
+                .willReturn(expected);
+
+        AccountResponse result = service.findById(10L);
+
+        assertThat(result.role()).isEqualTo(AccountRole.VIEWER);
+        assertThat(result.ownerName()).isEqualTo(owner.getName());
+        assertThat(result.shared()).isTrue();
+    }
+
+    @Test
+    @DisplayName("terceiro detalhando conta alheia recebe não encontrada")
+    void findById_outsider_throwsResourceNotFound() {
+        given(accountAccessService.requireAccess(10L, user, AccountRole.VIEWER))
+                .willThrow(new ResourceNotFoundException("Conta", 10L));
+
+        assertThatThrownBy(() -> service.findById(10L))
+                .isInstanceOf(ResourceNotFoundException.class);
+        verify(accountRepository, never()).calculateBalance(any());
+    }
+
+    @Test
+    @DisplayName("editor tentando renomear recebe proibido e nada é salvo")
+    void update_editor_throwsForbidden() {
+        given(accountAccessService.requireOwner(10L, user))
+                .willThrow(new ForbiddenException(
+                        "Somente o dono da conta pode realizar esta ação."));
+
+        assertThatThrownBy(() -> service.update(10L, TestFixtures.accountRequest()))
+                .isInstanceOf(ForbiddenException.class);
+        verify(accountRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("leitor tentando desativar recebe proibido e nada é salvo")
+    void deactivate_viewer_throwsForbidden() {
+        given(accountAccessService.requireOwner(10L, user))
+                .willThrow(new ForbiddenException(
+                        "Somente o dono da conta pode realizar esta ação."));
+
+        assertThatThrownBy(() -> service.deactivate(10L))
+                .isInstanceOf(ForbiddenException.class);
+        verify(accountRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("listagem inclui a compartilhada com papel do convidado e marca shared")
+    void listAll_withSharedAccount_includesItWithGuestRole() {
+        Account own = TestFixtures.account(11L, user);
+        User owner = TestFixtures.user(99L);
+        Account shared = TestFixtures.account(10L, owner);
+        given(accountAccessService.listAccessible(user)).willReturn(List.of(
+                new AccountAccess(own, AccountRole.OWNER),
+                new AccountAccess(shared, AccountRole.EDITOR)));
+        given(accountRepository.calculateBalances(List.of(11L, 10L)))
+                .willReturn(List.of());
+        given(accountAccessService.sharedAccountIds(List.of(11L, 10L)))
+                .willReturn(Set.of(10L));
+        AccountResponse ownResponse = response(11L, "Conta Corrente", BigDecimal.ZERO);
+        AccountResponse sharedResponse = new AccountResponse(10L, "Conta Corrente",
+                AccountType.CHECKING, "Conta principal", true, BigDecimal.ZERO, null,
+                AccountRole.EDITOR, owner.getName(), true);
+        given(accountMapper.toResponseWithBalance(
+                        own, BigDecimal.ZERO, AccountRole.OWNER, false))
+                .willReturn(ownResponse);
+        given(accountMapper.toResponseWithBalance(
+                        shared, BigDecimal.ZERO, AccountRole.EDITOR, true))
+                .willReturn(sharedResponse);
+
+        List<AccountResponse> result = service.listAll();
+
+        assertThat(result).containsExactly(ownResponse, sharedResponse);
+        assertThat(result.get(1).role()).isEqualTo(AccountRole.EDITOR);
+        assertThat(result.get(1).shared()).isTrue();
+    }
+
     /** Resposta mínima só para conferir o que o service devolve. */
     private AccountResponse response(Long id, String name, BigDecimal balance) {
         return new AccountResponse(id, name, AccountType.CHECKING, "Conta principal",
-                true, balance, null);
+                true, balance, null, AccountRole.OWNER, user.getName(), false);
     }
 }

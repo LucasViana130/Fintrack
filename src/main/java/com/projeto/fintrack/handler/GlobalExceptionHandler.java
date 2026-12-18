@@ -2,6 +2,7 @@ package com.projeto.fintrack.handler;
 
 import com.fasterxml.jackson.databind.exc.InvalidFormatException;
 import com.projeto.fintrack.domain.exception.BusinessException;
+import com.projeto.fintrack.domain.exception.ForbiddenException;
 import com.projeto.fintrack.domain.exception.InvalidRefreshTokenException;
 import com.projeto.fintrack.domain.exception.ResourceNotFoundException;
 import com.projeto.fintrack.domain.exception.UnauthorizedException;
@@ -45,6 +46,17 @@ public class GlobalExceptionHandler {
     public ErrorResponse handleNotFound(ResourceNotFoundException ex, HttpServletRequest request) {
         logClientError(request, 404, ex.getMessage());
         return new ErrorResponse(404, "Not Found", ex.getMessage());
+    }
+
+    // Tem acesso ao recurso, mas o papel não permite a ação (ex.:
+    // leitor tentando renomear a conta compartilhada): 403. Quem não
+    // tem acesso nenhum continua recebendo 404, para a existência do
+    // recurso não vazar — a distinção mora no AccountAccessService.
+    @ExceptionHandler(ForbiddenException.class)
+    @ResponseStatus(HttpStatus.FORBIDDEN)
+    public ErrorResponse handleForbidden(ForbiddenException ex, HttpServletRequest request) {
+        logClientError(request, 403, ex.getMessage());
+        return new ErrorResponse(403, "Forbidden", ex.getMessage());
     }
 
     @ExceptionHandler(BusinessException.class)

@@ -68,7 +68,7 @@ A ordem dos filtros é deliberada: o ID de correlação entra primeiro, para at�
 
 ### Modelo de dados
 
-O schema é versionado com Flyway (`src/main/resources/db/migration`, V1 a V14) e o Hibernate roda em modo `validate`: ele confere se as entidades batem com o banco, mas nunca altera o schema por conta própria.
+O schema é versionado com Flyway (`src/main/resources/db/migration`, V1 a V16) e o Hibernate roda em modo `validate`: ele confere se as entidades batem com o banco, mas nunca altera o schema por conta própria.
 
 ```mermaid
 erDiagram
@@ -79,6 +79,10 @@ erDiagram
     users ||--o{ budgets : define
     users ||--o{ savings_goals : "guarda para"
     users ||--o{ recurring_transactions : agenda
+    users ||--o{ account_shares : "é convidado para"
+    accounts ||--o{ account_shares : "compartilhada com"
+    accounts ||--o{ account_share_invites : convida
+    users ||--o{ account_share_invites : "convida (dono)"
     users ||--o{ refresh_tokens : "sessões"
     users ||--o{ password_reset_tokens : "recupera senha"
     accounts ||--o{ transactions : recebe
@@ -158,6 +162,23 @@ erDiagram
         int day_of_month "1 a 31"
         boolean active
         varchar start_month "yyyy-MM"
+    }
+    account_shares {
+        bigint id PK
+        bigint account_id FK
+        bigint user_id FK "convidado, nunca o dono"
+        varchar role "VIEWER ou EDITOR, único por conta e pessoa"
+    }
+    account_share_invites {
+        bigint id PK
+        bigint account_id FK
+        varchar invited_email "normalizado, um pendente por conta"
+        varchar role "VIEWER ou EDITOR"
+        varchar token_hash UK "SHA-256, nunca o token"
+        timestamp expires_at
+        timestamp accepted_at "nulo enquanto pendente"
+        timestamp revoked_at "nulo enquanto pendente"
+        bigint invited_by FK
     }
     refresh_tokens {
         bigint id PK
@@ -305,7 +326,7 @@ A documentação interativa completa (Swagger) fica disponível no perfil `dev`.
 ./mvnw verify   # unitários + integração (Testcontainers) + cobertura JaCoCo
 ```
 
-São 258 testes unitários cobrindo services, parser de CSV, filtros de segurança e observabilidade, com relógio injetável nos testes que dependem de data. Os testes de integração sobem um PostgreSQL real via Testcontainers e validam a aplicação inteira, incluindo as migrations. O relatório de cobertura do JaCoCo sai em `target/site/jacoco`.
+São 283 testes unitários cobrindo services, parser de CSV, filtros de segurança e observabilidade, com relógio injetável nos testes que dependem de data. Os testes de integração sobem um PostgreSQL real via Testcontainers e validam a aplicação inteira, incluindo as migrations. O relatório de cobertura do JaCoCo sai em `target/site/jacoco`.
 
 **Contrato da API.** O OpenAPI gerado pelo springdoc tem snapshot versionado em [`docs/openapi.json`](docs/openapi.json): o teste de integração `OpenApiContractIT` reprova se o contrato gerado divergir do arquivo, e valida as respostas reais das rotas principais (login, transações paginadas, os três relatórios e o formato de erro) contra o schema publicado. No CI, um job com o [oasdiff](https://github.com/oasdiff/oasdiff) compara o snapshot novo com o da base e reprova mudança incompatível (rota removida, campo renomeado, tipo alterado). Mudança de contrato intencional regenera o snapshot com `./mvnw verify -Dit.test=OpenApiContractIT -Dopenapi.snapshot.update=true` e o diff do arquivo entra na revisão — ver [ADR 0008](docs/adr/0008-contrato-openapi-snapshot.md).
 
@@ -347,5 +368,5 @@ src/main/java/com/projeto/fintrack
 
 src/main/resources
 ├── application*.yml   configuração comum e por perfil
-└── db/migration      migrations do Flyway (V1 a V14)
+└── db/migration      migrations do Flyway (V1 a V16)
 ```

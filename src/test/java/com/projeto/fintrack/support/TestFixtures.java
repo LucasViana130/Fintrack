@@ -1,6 +1,8 @@
 package com.projeto.fintrack.support;
 
 import com.projeto.fintrack.domain.entity.Account;
+import com.projeto.fintrack.domain.entity.AccountShare;
+import com.projeto.fintrack.domain.entity.AccountShareInvite;
 import com.projeto.fintrack.domain.entity.Budget;
 import com.projeto.fintrack.domain.entity.RecurringTransaction;
 import com.projeto.fintrack.domain.entity.SavingsGoal;
@@ -9,6 +11,7 @@ import com.projeto.fintrack.domain.entity.Transaction;
 import com.projeto.fintrack.domain.entity.Transfer;
 import com.projeto.fintrack.domain.entity.User;
 import com.projeto.fintrack.domain.enums.AccountType;
+import com.projeto.fintrack.domain.enums.ShareRole;
 import com.projeto.fintrack.domain.enums.TransactionType;
 import com.projeto.fintrack.dto.request.AccountRequest;
 import com.projeto.fintrack.dto.request.BudgetRequest;
@@ -21,6 +24,7 @@ import com.projeto.fintrack.dto.request.TransferRequest;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.UUID;
 
 /**
@@ -192,6 +196,28 @@ public final class TestFixtures {
     public static SavingsGoalRequest savingsGoalRequest() {
         return new SavingsGoalRequest("Entrada da casa",
                 new BigDecimal("80000.00"), new BigDecimal("60000.00"), null);
+    }
+
+    /** Acesso de convidado à conta, no papel dado, ainda não persistido. */
+    public static AccountShare accountShare(Account account, User guest, ShareRole role) {
+        return AccountShare.builder()
+                .account(account)
+                .user(guest)
+                .role(role)
+                .build();
+    }
+
+    /** Convite pendente válido para o e-mail dado, ainda não persistido. */
+    public static AccountShareInvite accountShareInvite(
+            Account account, User invitedBy, String invitedEmail, ShareRole role) {
+        return AccountShareInvite.builder()
+                .account(account)
+                .invitedEmail(invitedEmail)
+                .role(role)
+                .tokenHash("a".repeat(64))
+                .expiresAt(LocalDateTime.of(2026, 3, 17, 12, 0))
+                .invitedBy(invitedBy)
+                .build();
     }
 
     /** Requisição válida para criar uma conta. */

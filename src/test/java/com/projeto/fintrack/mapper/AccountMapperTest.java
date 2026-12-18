@@ -3,6 +3,7 @@ package com.projeto.fintrack.mapper;
 import com.projeto.fintrack.domain.entity.Account;
 import com.projeto.fintrack.domain.entity.Category;
 import com.projeto.fintrack.domain.entity.User;
+import com.projeto.fintrack.domain.enums.AccountRole;
 import com.projeto.fintrack.dto.response.AccountResponse;
 import com.projeto.fintrack.dto.response.CategoryResponse;
 import com.projeto.fintrack.support.TestFixtures;
@@ -33,7 +34,8 @@ class AccountMapperTest {
         Account account = TestFixtures.account(10L, user);
 
         AccountResponse response =
-                accountMapper.toResponseWithBalance(account, new BigDecimal("-150.00"));
+                accountMapper.toResponseWithBalance(
+                        account, new BigDecimal("-150.00"), AccountRole.EDITOR, true);
 
         // O saldo não existe na entidade: ele é calculado no service e
         // entra na resposta por este método. Todos os outros campos vêm
@@ -44,6 +46,11 @@ class AccountMapperTest {
         assertThat(response.description()).isEqualTo("Conta principal");
         assertThat(response.active()).isTrue();
         assertThat(response.balance()).isEqualByComparingTo("-150.00");
+        // Papel e marca de compartilhada vêm de quem chama; o nome do
+        // dono, da própria conta.
+        assertThat(response.role()).isEqualTo(AccountRole.EDITOR);
+        assertThat(response.ownerName()).isEqualTo(user.getName());
+        assertThat(response.shared()).isTrue();
     }
 
     @Test
@@ -57,6 +64,11 @@ class AccountMapperTest {
 
         assertThat(response.id()).isEqualTo(10L);
         assertThat(response.balance()).isNull();
+        // Aninhada, a conta não resolve papel de quem chama nem marca
+        // de compartilhada; o nome do dono continua vindo da conta.
+        assertThat(response.role()).isNull();
+        assertThat(response.ownerName()).isNotBlank();
+        assertThat(response.shared()).isFalse();
     }
 
     @Test

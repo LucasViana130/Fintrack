@@ -47,6 +47,20 @@
           "name": {
             "type": "string"
           },
+          "ownerName": {
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "VIEWER",
+              "EDITOR",
+              "OWNER"
+            ],
+            "type": "string"
+          },
+          "shared": {
+            "type": "boolean"
+          },
           "type": {
             "enum": [
               "CHECKING",
@@ -1104,7 +1118,7 @@
             "Bearer Authentication": []
           }
         ],
-        "summary": "Listar todas as contas ativas",
+        "summary": "Listar contas ativas próprias e compartilhadas",
         "tags": [
           "Contas"
         ]
