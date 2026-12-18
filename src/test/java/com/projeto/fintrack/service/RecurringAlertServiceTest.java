@@ -93,7 +93,7 @@ class RecurringAlertServiceTest {
         lenient().when(emailSender.isConfigured()).thenReturn(true);
         lenient().when(userRepository.findAllById(anyCollection()))
                 .thenReturn(List.of(user));
-        lenient().when(recurringRepository.findByUserIdAndActiveTrue(1L))
+        lenient().when(recurringRepository.findByCreatedByIdAndActiveTrue(1L))
                 .thenReturn(List.of(rules));
         lenient().when(sendRepository.findByUserIdAndDedupKeyIn(eq(1L), anyCollection()))
                 .thenReturn(List.of());

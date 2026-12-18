@@ -8,9 +8,11 @@ import java.util.Optional;
 public interface UserRepository extends JpaRepository<User, Long> {
     Optional<User> findByEmail(String email);
 
-    // Para a recuperação de senha: quem pede o link pode digitar o
-    // e-mail com caixa diferente da do cadastro e continua sendo a
-    // mesma conta.
+    // E-mail é identidade e não distingue caixa: cadastro grava
+    // normalizado (trim + minúsculas) e toda busca compara ignorando
+    // caixa, para "Maria@x.com" e "maria@x.com" serem a mesma conta
+    // — pré-requisito do convite de compartilhamento por e-mail.
     Optional<User> findByEmailIgnoreCase(String email);
-    boolean existsByEmail(String email);
+
+    boolean existsByEmailIgnoreCase(String email);
 }

@@ -63,7 +63,7 @@ public class RecurringTransactionService {
         validateCategoryType(request, category);
 
         RecurringTransaction recurring = RecurringTransaction.builder()
-                .user(user)
+                .createdBy(user)
                 .account(account)
                 .category(category)
                 .type(request.type())
@@ -90,7 +90,7 @@ public class RecurringTransactionService {
     public List<RecurringTransactionResponse> listAll() {
         User user = userService.getAuthenticatedUser();
         generateDue(user);
-        return recurringRepository.findByUserIdOrderByDayOfMonthAscIdAsc(user.getId())
+        return recurringRepository.findByCreatedByIdOrderByDayOfMonthAscIdAsc(user.getId())
                 .stream()
                 .map(this::toResponse)
                 .toList();
@@ -150,7 +150,7 @@ public class RecurringTransactionService {
         // catch-up de vários meses/regras não pode virar enxurrada.
         List<Transaction> generated = new ArrayList<>();
         for (RecurringTransaction recurring
-                : recurringRepository.findByUserIdAndActiveTrue(user.getId())) {
+                : recurringRepository.findByCreatedByIdAndActiveTrue(user.getId())) {
             generated.addAll(generateDueFor(recurring));
         }
         budgetAlertService.checkAfterExpenseChange(
@@ -180,7 +180,7 @@ public class RecurringTransactionService {
 
             if (!occurrenceDate.isAfter(today) && !alreadyGenerated.contains(referenceMonth)) {
                 generated.add(transactionRepository.save(Transaction.builder()
-                        .user(recurring.getUser())
+                        .createdBy(recurring.getCreatedBy())
                         .account(recurring.getAccount())
                         .category(recurring.getCategory())
                         .type(recurring.getType())
@@ -243,7 +243,7 @@ public class RecurringTransactionService {
     }
 
     private RecurringTransaction getOwned(Long id, Long userId) {
-        return recurringRepository.findByIdAndUserId(id, userId)
+        return recurringRepository.findByIdAndCreatedById(id, userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Transação recorrente", id));
     }
 

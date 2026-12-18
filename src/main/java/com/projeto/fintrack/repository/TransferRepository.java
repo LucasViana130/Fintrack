@@ -13,8 +13,8 @@ public interface TransferRepository extends JpaRepository<Transfer, Long> {
     // montar a resposta (que inclui os nomes) dispararia uma consulta
     // extra por transferência da lista.
     @EntityGraph(attributePaths = {"fromAccount", "toAccount"})
-    List<Transfer> findByUserIdOrderByDateDescIdDesc(Long userId);
+    List<Transfer> findByCreatedByIdOrderByDateDescIdDesc(Long createdById);
 
     @EntityGraph(attributePaths = {"fromAccount", "toAccount"})
-    Optional<Transfer> findByIdAndUserId(Long id, Long userId);
+    Optional<Transfer> findByIdAndCreatedById(Long id, Long createdById);
 }

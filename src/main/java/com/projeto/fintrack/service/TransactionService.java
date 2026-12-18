@@ -52,7 +52,7 @@ public class TransactionService {
         validateCategoryType(request.type(), category);
 
         Transaction transaction = Transaction.builder()
-                .user(user)
+                .createdBy(user)
                 .account(account)
                 .category(category)
                 .type(request.type())
@@ -105,7 +105,7 @@ public class TransactionService {
     @Transactional(readOnly = true)
     public TransactionResponse findById(Long id) {
         User user = userService.getAuthenticatedUser();
-        Transaction transaction = transactionRepository.findByIdAndUserId(id, user.getId())
+        Transaction transaction = transactionRepository.findByIdAndCreatedById(id, user.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("Transação", id));
         return transactionMapper.toResponse(transaction);
     }
@@ -114,7 +114,7 @@ public class TransactionService {
     public TransactionResponse update(Long id, TransactionRequest request) {
         User user = userService.getAuthenticatedUser();
 
-        Transaction transaction = transactionRepository.findByIdAndUserId(id, user.getId())
+        Transaction transaction = transactionRepository.findByIdAndCreatedById(id, user.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("Transação", id));
 
         Account account = getActiveAccountOfUser(request.accountId(), user.getId());
@@ -143,7 +143,7 @@ public class TransactionService {
     @Transactional
     public void delete(Long id) {
         User user = userService.getAuthenticatedUser();
-        Transaction transaction = transactionRepository.findByIdAndUserId(id, user.getId())
+        Transaction transaction = transactionRepository.findByIdAndCreatedById(id, user.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("Transação", id));
         List<BudgetAlertService.AffectedCategoryMonth> affected =
                 BudgetAlertService.affectedBy(List.of(transaction));
@@ -187,7 +187,7 @@ public class TransactionService {
             // meses seguintes. O plusMonths do Java já ajusta para o
             // último dia quando o mês é mais curto.
             installments.add(Transaction.builder()
-                    .user(user)
+                    .createdBy(user)
                     .account(account)
                     .category(category)
                     .type(request.type())
@@ -219,7 +219,7 @@ public class TransactionService {
     public void deleteInstallmentGroup(String groupId) {
         User user = userService.getAuthenticatedUser();
         List<Transaction> installments = transactionRepository
-                .findByInstallmentGroupIdAndUserIdOrderByInstallmentNumberAsc(groupId, user.getId());
+                .findByInstallmentGroupIdAndCreatedByIdOrderByInstallmentNumberAsc(groupId, user.getId());
         if (installments.isEmpty()) {
             // Grupo inexistente e grupo de outro usuário respondem
             // igual, para não revelar parcelamento alheio.

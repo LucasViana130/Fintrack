@@ -16,6 +16,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Locale;
+
 @Service
 @RequiredArgsConstructor
 public class AuthService {
@@ -38,13 +40,17 @@ public class AuthService {
 
     @Transactional
     public UserResponse register(RegisterRequest request) {
-        if (userRepository.existsByEmail(request.email())) {
+        // Normaliza antes de gravar e de conferir duplicidade: sem
+        // isso, a mesma pessoa criava duas contas só mudando a caixa
+        // do e-mail, e convidar por e-mail ficava ambíguo.
+        String email = normalizeEmail(request.email());
+        if (userRepository.existsByEmailIgnoreCase(email)) {
             throw new BusinessException("E-mail já cadastrado.");
         }
 
         User user = User.builder()
                 .name(request.name())
-                .email(request.email())
+                .email(email)
                 .password(passwordEncoder.encode(request.password()))
                 .build();
 
@@ -52,11 +58,12 @@ public class AuthService {
     }
 
     public Session login(LoginRequest request) {
+        String email = normalizeEmail(request.email());
         authenticationManager.authenticate(
-                new UsernamePasswordAuthenticationToken(request.email(), request.password())
+                new UsernamePasswordAuthenticationToken(email, request.password())
         );
 
-        User user = userRepository.findByEmail(request.email())
+        User user = userRepository.findByEmailIgnoreCase(email)
                 .orElseThrow(() -> new BusinessException("Usuário não encontrado."));
 
         String token = jwtService.generateToken(user);
@@ -97,6 +104,11 @@ public class AuthService {
      * idempotente: token desconhecido — ou cookie ausente — também
      * responde sucesso, para não vazar se ele existia.
      */
+    /** Forma canônica do e-mail: sem espaços nas pontas, minúsculas. */
+    static String normalizeEmail(String email) {
+        return email.trim().toLowerCase(Locale.ROOT);
+    }
+
     public void logout(String refreshToken) {
         if (refreshToken != null && !refreshToken.isBlank()) {
             refreshTokenService.revokeFamilyOf(refreshToken);

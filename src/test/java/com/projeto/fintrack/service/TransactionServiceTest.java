@@ -121,7 +121,7 @@ class TransactionServiceTest {
         ArgumentCaptor<Transaction> captor = ArgumentCaptor.forClass(Transaction.class);
         verify(transactionRepository).save(captor.capture());
         Transaction persisted = captor.getValue();
-        assertThat(persisted.getUser()).isEqualTo(user);
+        assertThat(persisted.getCreatedBy()).isEqualTo(user);
         assertThat(persisted.getAccount()).isEqualTo(account);
         assertThat(persisted.getCategory()).isEqualTo(category);
         assertThat(persisted.getType()).isEqualTo(TransactionType.EXPENSE);
@@ -199,7 +199,7 @@ class TransactionServiceTest {
         TransactionRequest request = new TransactionRequest(11L, 21L, TransactionType.INCOME,
                 new BigDecimal("3000.00"), "Salário", LocalDate.of(2026, 3, 5));
         TransactionResponse expected = response(99L);
-        given(transactionRepository.findByIdAndUserId(99L, 1L)).willReturn(Optional.of(existing));
+        given(transactionRepository.findByIdAndCreatedById(99L, 1L)).willReturn(Optional.of(existing));
         given(accountRepository.findByIdAndUserId(11L, 1L)).willReturn(Optional.of(newAccount));
         given(categoryRepository.findAvailableByIdForUser(21L, 1L)).willReturn(Optional.of(incomeCategory));
         given(transactionRepository.save(existing)).willReturn(existing);
@@ -214,13 +214,13 @@ class TransactionServiceTest {
         assertThat(existing.getAmount()).isEqualByComparingTo("3000.00");
         assertThat(existing.getDescription()).isEqualTo("Salário");
         assertThat(existing.getDate()).isEqualTo(LocalDate.of(2026, 3, 5));
-        assertThat(existing.getUser()).isEqualTo(user);
+        assertThat(existing.getCreatedBy()).isEqualTo(user);
     }
 
     @Test
     @DisplayName("rejeita atualização de transação inexistente ou de outro usuário")
     void update_transactionNotFound_throwsResourceNotFound() {
-        given(transactionRepository.findByIdAndUserId(99L, 1L)).willReturn(Optional.empty());
+        given(transactionRepository.findByIdAndCreatedById(99L, 1L)).willReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.update(99L, TestFixtures.expenseRequest(10L, 20L)))
                 .isInstanceOf(ResourceNotFoundException.class)
@@ -235,7 +235,7 @@ class TransactionServiceTest {
         existing.setId(99L);
         Account inactive = TestFixtures.account(11L, user);
         inactive.setActive(false);
-        given(transactionRepository.findByIdAndUserId(99L, 1L)).willReturn(Optional.of(existing));
+        given(transactionRepository.findByIdAndCreatedById(99L, 1L)).willReturn(Optional.of(existing));
         given(accountRepository.findByIdAndUserId(11L, 1L)).willReturn(Optional.of(inactive));
 
         assertThatThrownBy(() -> service.update(99L, TestFixtures.expenseRequest(11L, 20L)))
@@ -252,7 +252,7 @@ class TransactionServiceTest {
         Transaction existing = TestFixtures.transaction(user, account, category);
         existing.setId(99L);
         category.setType(TransactionType.INCOME);
-        given(transactionRepository.findByIdAndUserId(99L, 1L)).willReturn(Optional.of(existing));
+        given(transactionRepository.findByIdAndCreatedById(99L, 1L)).willReturn(Optional.of(existing));
         given(accountRepository.findByIdAndUserId(10L, 1L)).willReturn(Optional.of(account));
         given(categoryRepository.findAvailableByIdForUser(20L, 1L)).willReturn(Optional.of(category));
 
@@ -270,7 +270,7 @@ class TransactionServiceTest {
         Transaction existing = TestFixtures.transaction(user, account, category);
         existing.setId(99L);
         TransactionResponse expected = response(99L);
-        given(transactionRepository.findByIdAndUserId(99L, 1L)).willReturn(Optional.of(existing));
+        given(transactionRepository.findByIdAndCreatedById(99L, 1L)).willReturn(Optional.of(existing));
         given(transactionMapper.toResponse(existing)).willReturn(expected);
 
         assertThat(service.findById(99L)).isEqualTo(expected);
@@ -279,7 +279,7 @@ class TransactionServiceTest {
     @Test
     @DisplayName("transação inexistente ou de outro usuário resulta em não encontrado")
     void findById_notFound_throwsResourceNotFound() {
-        given(transactionRepository.findByIdAndUserId(99L, 1L)).willReturn(Optional.empty());
+        given(transactionRepository.findByIdAndCreatedById(99L, 1L)).willReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.findById(99L))
                 .isInstanceOf(ResourceNotFoundException.class)
@@ -291,7 +291,7 @@ class TransactionServiceTest {
     void delete_existing_deletesTransaction() {
         Transaction existing = TestFixtures.transaction(user, account, category);
         existing.setId(99L);
-        given(transactionRepository.findByIdAndUserId(99L, 1L)).willReturn(Optional.of(existing));
+        given(transactionRepository.findByIdAndCreatedById(99L, 1L)).willReturn(Optional.of(existing));
 
         service.delete(99L);
 
@@ -301,7 +301,7 @@ class TransactionServiceTest {
     @Test
     @DisplayName("excluir transação inexistente ou de outro usuário resulta em não encontrado")
     void delete_notFound_throwsResourceNotFound() {
-        given(transactionRepository.findByIdAndUserId(99L, 1L)).willReturn(Optional.empty());
+        given(transactionRepository.findByIdAndCreatedById(99L, 1L)).willReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.delete(99L))
                 .isInstanceOf(ResourceNotFoundException.class)
@@ -456,7 +456,7 @@ class TransactionServiceTest {
                 TestFixtures.transaction(user, account, category),
                 TestFixtures.transaction(user, account, category));
         given(transactionRepository
-                .findByInstallmentGroupIdAndUserIdOrderByInstallmentNumberAsc(groupId, 1L))
+                .findByInstallmentGroupIdAndCreatedByIdOrderByInstallmentNumberAsc(groupId, 1L))
                 .willReturn(group);
 
         service.deleteInstallmentGroup(groupId);
@@ -471,7 +471,7 @@ class TransactionServiceTest {
         // A busca já filtra pelo dono: grupo alheio volta vazio, igual
         // a grupo que nunca existiu.
         given(transactionRepository
-                .findByInstallmentGroupIdAndUserIdOrderByInstallmentNumberAsc(groupId, 1L))
+                .findByInstallmentGroupIdAndCreatedByIdOrderByInstallmentNumberAsc(groupId, 1L))
                 .willReturn(List.of());
 
         assertThatThrownBy(() -> service.deleteInstallmentGroup(groupId))

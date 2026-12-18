@@ -13,12 +13,12 @@ public interface RecurringTransactionRepository extends JpaRepository<RecurringT
     // nomes dos dois, e sem isso cada regra da lista dispararia
     // consultas extras (N+1).
     @EntityGraph(attributePaths = {"account", "category"})
-    List<RecurringTransaction> findByUserIdOrderByDayOfMonthAscIdAsc(Long userId);
+    List<RecurringTransaction> findByCreatedByIdOrderByDayOfMonthAscIdAsc(Long createdById);
 
     // Só as ativas entram na geração preguiçosa; pausada não gera.
     @EntityGraph(attributePaths = {"account", "category"})
-    List<RecurringTransaction> findByUserIdAndActiveTrue(Long userId);
+    List<RecurringTransaction> findByCreatedByIdAndActiveTrue(Long createdById);
 
     @EntityGraph(attributePaths = {"account", "category"})
-    Optional<RecurringTransaction> findByIdAndUserId(Long id, Long userId);
+    Optional<RecurringTransaction> findByIdAndCreatedById(Long id, Long createdById);
 }

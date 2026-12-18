@@ -115,7 +115,7 @@ public final class TestFixtures {
     /** Transação de despesa válida ligando usuário, conta e categoria. */
     public static Transaction transaction(User user, Account account, Category category) {
         return Transaction.builder()
-                .user(user)
+                .createdBy(user)
                 .account(account)
                 .category(category)
                 .type(TransactionType.EXPENSE)
@@ -128,7 +128,7 @@ public final class TestFixtures {
     /** Transferência válida entre as duas contas dadas. */
     public static Transfer transfer(User user, Account from, Account to) {
         return Transfer.builder()
-                .user(user)
+                .createdBy(user)
                 .fromAccount(from)
                 .toAccount(to)
                 .amount(new BigDecimal("200.00"))
@@ -160,7 +160,7 @@ public final class TestFixtures {
     /** Recorrente de despesa válida: R$ 100 todo dia 10, desde março/2026. */
     public static RecurringTransaction recurring(User user, Account account, Category category) {
         return RecurringTransaction.builder()
-                .user(user)
+                .createdBy(user)
                 .account(account)
                 .category(category)
                 .type(TransactionType.EXPENSE)

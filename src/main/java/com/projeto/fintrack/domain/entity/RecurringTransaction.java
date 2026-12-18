@@ -34,9 +34,13 @@ public class RecurringTransaction {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    // Quem lançou (autoria), não quem é dono da conta: com o
+    // compartilhamento, editor lança na conta do dono e o extrato
+    // precisa continuar sabendo quem foi. Visibilidade é por
+    // acesso à conta, não por este campo.
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "user_id", nullable = false)
-    private User user;
+    @JoinColumn(name = "created_by", nullable = false)
+    private User createdBy;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "account_id", nullable = false)

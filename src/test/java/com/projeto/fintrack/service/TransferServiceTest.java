@@ -90,7 +90,7 @@ class TransferServiceTest {
         ArgumentCaptor<Transfer> captor = ArgumentCaptor.forClass(Transfer.class);
         verify(transferRepository).save(captor.capture());
         Transfer persisted = captor.getValue();
-        assertThat(persisted.getUser()).isEqualTo(user);
+        assertThat(persisted.getCreatedBy()).isEqualTo(user);
         assertThat(persisted.getFromAccount()).isEqualTo(from);
         assertThat(persisted.getToAccount()).isEqualTo(to);
         assertThat(persisted.getAmount()).isEqualByComparingTo("200.00");
@@ -131,7 +131,7 @@ class TransferServiceTest {
         first.setId(100L);
         Transfer second = TestFixtures.transfer(user, to, from);
         second.setId(101L);
-        given(transferRepository.findByUserIdOrderByDateDescIdDesc(1L))
+        given(transferRepository.findByCreatedByIdOrderByDateDescIdDesc(1L))
                 .willReturn(List.of(second, first));
         given(transferMapper.toResponse(second)).willReturn(response(101L));
         given(transferMapper.toResponse(first)).willReturn(response(100L));
@@ -144,7 +144,7 @@ class TransferServiceTest {
     @Test
     @DisplayName("buscar transferência de outro usuário retorna não encontrada")
     void findById_transferOfAnotherUser_throwsResourceNotFound() {
-        given(transferRepository.findByIdAndUserId(100L, 1L)).willReturn(Optional.empty());
+        given(transferRepository.findByIdAndCreatedById(100L, 1L)).willReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.findById(100L))
                 .isInstanceOf(ResourceNotFoundException.class)
@@ -160,7 +160,7 @@ class TransferServiceTest {
         existing.setId(100L);
         TransferRequest request = new TransferRequest(11L, 10L,
                 new BigDecimal("350.00"), "Devolução", TestFixtures.DEFAULT_DATE);
-        given(transferRepository.findByIdAndUserId(100L, 1L)).willReturn(Optional.of(existing));
+        given(transferRepository.findByIdAndCreatedById(100L, 1L)).willReturn(Optional.of(existing));
         given(accountRepository.findByIdAndUserId(11L, 1L)).willReturn(Optional.of(to));
         given(accountRepository.findByIdAndUserId(10L, 1L)).willReturn(Optional.of(from));
         given(transferRepository.save(existing)).willReturn(existing);
@@ -180,7 +180,7 @@ class TransferServiceTest {
     void update_sameAccount_throwsBusinessException() {
         Transfer existing = TestFixtures.transfer(user, from, to);
         existing.setId(100L);
-        given(transferRepository.findByIdAndUserId(100L, 1L)).willReturn(Optional.of(existing));
+        given(transferRepository.findByIdAndCreatedById(100L, 1L)).willReturn(Optional.of(existing));
         given(accountRepository.findByIdAndUserId(10L, 1L)).willReturn(Optional.of(from));
 
         assertThatThrownBy(() -> service.update(100L, TestFixtures.transferRequest(10L, 10L)))
@@ -195,7 +195,7 @@ class TransferServiceTest {
     void delete_existingTransfer_deletesIt() {
         Transfer existing = TestFixtures.transfer(user, from, to);
         existing.setId(100L);
-        given(transferRepository.findByIdAndUserId(100L, 1L)).willReturn(Optional.of(existing));
+        given(transferRepository.findByIdAndCreatedById(100L, 1L)).willReturn(Optional.of(existing));
 
         service.delete(100L);
 
@@ -205,7 +205,7 @@ class TransferServiceTest {
     @Test
     @DisplayName("excluir transferência inexistente retorna não encontrada")
     void delete_missingTransfer_throwsResourceNotFound() {
-        given(transferRepository.findByIdAndUserId(100L, 1L)).willReturn(Optional.empty());
+        given(transferRepository.findByIdAndCreatedById(100L, 1L)).willReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.delete(100L))
                 .isInstanceOf(ResourceNotFoundException.class);

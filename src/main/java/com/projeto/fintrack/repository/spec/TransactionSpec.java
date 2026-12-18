@@ -12,7 +12,7 @@ import java.util.List;
 public class TransactionSpec {
 
     public static Specification<Transaction> filter(
-            Long userId,
+            Long createdById,
             LocalDate startDate,
             LocalDate endDate,
             TransactionType type,
@@ -22,7 +22,7 @@ public class TransactionSpec {
         return (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
 
-            predicates.add(cb.equal(root.get("user").get("id"), userId));
+            predicates.add(cb.equal(root.get("createdBy").get("id"), createdById));
 
             if (startDate != null) {
                 predicates.add(cb.greaterThanOrEqualTo(root.get("date"), startDate));

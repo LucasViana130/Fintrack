@@ -67,7 +67,7 @@ class AuthServiceTest {
                 new RegisterRequest("Lucas", "lucas@teste.example.com", "minha-senha-123");
         User saved = TestFixtures.user(1L);
         UserResponse expected = new UserResponse(1L, "Lucas", "lucas@teste.example.com", null);
-        given(userRepository.existsByEmail("lucas@teste.example.com")).willReturn(false);
+        given(userRepository.existsByEmailIgnoreCase("lucas@teste.example.com")).willReturn(false);
         given(passwordEncoder.encode("minha-senha-123")).willReturn("$2a$hash-codificado");
         given(userRepository.save(any(User.class))).willReturn(saved);
         given(userMapper.toResponse(saved)).willReturn(expected);
@@ -100,12 +100,31 @@ class AuthServiceTest {
     void register_duplicateEmail_throwsBusinessException() {
         RegisterRequest request =
                 new RegisterRequest("Lucas", "lucas@teste.example.com", "minha-senha-123");
-        given(userRepository.existsByEmail("lucas@teste.example.com")).willReturn(true);
+        given(userRepository.existsByEmailIgnoreCase("lucas@teste.example.com")).willReturn(true);
 
         assertThatThrownBy(() -> service.register(request))
                 .isInstanceOf(BusinessException.class)
                 .hasMessage("E-mail já cadastrado.");
         verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("cadastro normaliza o e-mail: espaços fora, tudo minúsculo")
+    void register_mixedCaseEmail_savesNormalized() {
+        RegisterRequest request =
+                new RegisterRequest("Lucas", "  Lucas@Teste.Example.COM ", "minha-senha-123");
+        User saved = TestFixtures.user(1L);
+        given(userRepository.existsByEmailIgnoreCase("lucas@teste.example.com")).willReturn(false);
+        given(passwordEncoder.encode("minha-senha-123")).willReturn("$2a$hash-codificado");
+        given(userRepository.save(any(User.class))).willReturn(saved);
+        given(userMapper.toResponse(saved))
+                .willReturn(new UserResponse(1L, "Lucas", "lucas@teste.example.com", null));
+
+        service.register(request);
+
+        ArgumentCaptor<User> captor = ArgumentCaptor.forClass(User.class);
+        verify(userRepository).save(captor.capture());
+        assertThat(captor.getValue().getEmail()).isEqualTo("lucas@teste.example.com");
     }
 
     // ---------- login ----------
@@ -117,7 +136,7 @@ class AuthServiceTest {
         User user = TestFixtures.user(1L);
         user.setEmail("lucas@teste.example.com");
         UserResponse userResponse = new UserResponse(1L, "Lucas", "lucas@teste.example.com", null);
-        given(userRepository.findByEmail("lucas@teste.example.com")).willReturn(Optional.of(user));
+        given(userRepository.findByEmailIgnoreCase("lucas@teste.example.com")).willReturn(Optional.of(user));
         given(jwtService.generateToken(user)).willReturn("token-jwt-de-teste");
         given(refreshTokenService.issueForLogin(user)).willReturn("refresh-token-de-teste");
         given(userMapper.toResponse(user)).willReturn(userResponse);
@@ -161,12 +180,34 @@ class AuthServiceTest {
     @DisplayName("usuário some entre autenticação e busca resulta em erro de negócio")
     void login_userNotFoundAfterAuthentication_throwsBusinessException() {
         LoginRequest request = new LoginRequest("lucas@teste.example.com", "minha-senha-123");
-        given(userRepository.findByEmail("lucas@teste.example.com")).willReturn(Optional.empty());
+        given(userRepository.findByEmailIgnoreCase("lucas@teste.example.com")).willReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.login(request))
                 .isInstanceOf(BusinessException.class)
                 .hasMessage("Usuário não encontrado.");
         verify(jwtService, never()).generateToken(any());
+    }
+
+    @Test
+    @DisplayName("login aceita e-mail com caixa diferente da do cadastro")
+    void login_mixedCaseEmail_authenticatesNormalized() {
+        LoginRequest request = new LoginRequest(" LUCAS@teste.example.com ", "minha-senha-123");
+        User user = TestFixtures.user(1L);
+        user.setEmail("lucas@teste.example.com");
+        given(userRepository.findByEmailIgnoreCase("lucas@teste.example.com"))
+                .willReturn(Optional.of(user));
+        given(jwtService.generateToken(user)).willReturn("token-jwt-de-teste");
+        given(refreshTokenService.issueForLogin(user)).willReturn("refresh-token-de-teste");
+        given(userMapper.toResponse(user))
+                .willReturn(new UserResponse(1L, "Lucas", "lucas@teste.example.com", null));
+
+        AuthService.Session result = service.login(request);
+
+        assertThat(result.response().token()).isEqualTo("token-jwt-de-teste");
+        ArgumentCaptor<UsernamePasswordAuthenticationToken> captor =
+                ArgumentCaptor.forClass(UsernamePasswordAuthenticationToken.class);
+        verify(authenticationManager).authenticate(captor.capture());
+        assertThat(captor.getValue().getPrincipal()).isEqualTo("lucas@teste.example.com");
     }
 
     // ---------- refresh / logout (cookie) ----------

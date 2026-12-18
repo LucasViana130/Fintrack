@@ -191,7 +191,7 @@ class RecurringTransactionServiceTest {
         RecurringTransaction recurring = TestFixtures.recurring(user, account, expenseCategory);
         recurring.setId(100L);
         recurring.setStartMonth("2026-01");
-        given(recurringRepository.findByUserIdAndActiveTrue(1L)).willReturn(List.of(recurring));
+        given(recurringRepository.findByCreatedByIdAndActiveTrue(1L)).willReturn(List.of(recurring));
         given(transactionRepository.findReferenceMonthsByRecurringId(100L))
                 .willReturn(List.of("2026-01", "2026-02"));
 
@@ -209,7 +209,7 @@ class RecurringTransactionServiceTest {
         recurring.setId(100L);
         recurring.setDayOfMonth(31);
         recurring.setStartMonth("2026-02");
-        given(recurringRepository.findByUserIdAndActiveTrue(1L)).willReturn(List.of(recurring));
+        given(recurringRepository.findByCreatedByIdAndActiveTrue(1L)).willReturn(List.of(recurring));
         given(transactionRepository.findReferenceMonthsByRecurringId(100L)).willReturn(List.of());
 
         service.generateDue(user);
@@ -226,7 +226,7 @@ class RecurringTransactionServiceTest {
     @Test
     @DisplayName("geração: regra pausada não gera (só ativas são consultadas)")
     void generateDue_withNoActiveRules_generatesNothing() {
-        given(recurringRepository.findByUserIdAndActiveTrue(1L)).willReturn(List.of());
+        given(recurringRepository.findByCreatedByIdAndActiveTrue(1L)).willReturn(List.of());
 
         service.generateDue(user);
 
@@ -239,10 +239,10 @@ class RecurringTransactionServiceTest {
         RecurringTransaction recurring = TestFixtures.recurring(user, account, expenseCategory);
         recurring.setId(100L);
         given(userService.getAuthenticatedUser()).willReturn(user);
-        given(recurringRepository.findByUserIdAndActiveTrue(1L)).willReturn(List.of(recurring));
+        given(recurringRepository.findByCreatedByIdAndActiveTrue(1L)).willReturn(List.of(recurring));
         given(transactionRepository.findReferenceMonthsByRecurringId(100L))
                 .willReturn(List.of("2026-03"));
-        given(recurringRepository.findByUserIdOrderByDayOfMonthAscIdAsc(1L))
+        given(recurringRepository.findByCreatedByIdOrderByDayOfMonthAscIdAsc(1L))
                 .willReturn(List.of(recurring));
 
         List<RecurringTransactionResponse> result = service.listAll();
@@ -256,7 +256,7 @@ class RecurringTransactionServiceTest {
     @DisplayName("excluir: regra de outro usuário responde 404")
     void delete_withOtherUsersRule_throwsNotFound() {
         given(userService.getAuthenticatedUser()).willReturn(user);
-        given(recurringRepository.findByIdAndUserId(100L, 1L)).willReturn(Optional.empty());
+        given(recurringRepository.findByIdAndCreatedById(100L, 1L)).willReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.delete(100L))
                 .isInstanceOf(ResourceNotFoundException.class);

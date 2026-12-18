@@ -144,7 +144,7 @@ public class TransactionImportService {
                                 + category.getType() + "). Nenhuma linha foi importada.");
             }
             transactions.add(Transaction.builder()
-                    .user(user)
+                    .createdBy(user)
                     .account(account)
                     .category(category)
                     .type(row.type())

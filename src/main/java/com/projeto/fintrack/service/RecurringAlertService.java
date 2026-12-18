@@ -152,7 +152,7 @@ public class RecurringAlertService {
 
         List<Occurrence> due = new ArrayList<>();
         for (RecurringTransaction rule
-                : recurringRepository.findByUserIdAndActiveTrue(user.getId())) {
+                : recurringRepository.findByCreatedByIdAndActiveTrue(user.getId())) {
             due.addAll(occurrencesInWindow(rule, today, windowEnd));
         }
         if (due.isEmpty()) {

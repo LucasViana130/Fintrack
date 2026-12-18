@@ -33,7 +33,7 @@ public class TransferService {
         validateDifferentAccounts(request);
 
         Transfer transfer = Transfer.builder()
-                .user(user)
+                .createdBy(user)
                 .fromAccount(from)
                 .toAccount(to)
                 .amount(request.amount())
@@ -47,7 +47,7 @@ public class TransferService {
     @Transactional(readOnly = true)
     public List<TransferResponse> listAll() {
         User user = userService.getAuthenticatedUser();
-        return transferRepository.findByUserIdOrderByDateDescIdDesc(user.getId())
+        return transferRepository.findByCreatedByIdOrderByDateDescIdDesc(user.getId())
                 .stream()
                 .map(transferMapper::toResponse)
                 .toList();
@@ -91,7 +91,7 @@ public class TransferService {
     }
 
     private Transfer getTransferOfUser(Long transferId, Long userId) {
-        return transferRepository.findByIdAndUserId(transferId, userId)
+        return transferRepository.findByIdAndCreatedById(transferId, userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Transferência", transferId));
     }
 

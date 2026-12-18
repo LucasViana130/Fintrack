@@ -20,13 +20,13 @@ import java.util.Optional;
 public interface TransactionRepository extends JpaRepository<Transaction, Long>,
         JpaSpecificationExecutor<Transaction> {
 
-    Optional<Transaction> findByIdAndUserId(Long id, Long userId);
+    Optional<Transaction> findByIdAndCreatedById(Long id, Long createdById);
 
     // Todas as parcelas de um parcelamento do usuário, em ordem.
     // Filtrar também pelo dono é o que faz grupo de outro usuário
     // parecer inexistente (404) em vez de vazar a existência dele.
-    List<Transaction> findByInstallmentGroupIdAndUserIdOrderByInstallmentNumberAsc(
-            String installmentGroupId, Long userId);
+    List<Transaction> findByInstallmentGroupIdAndCreatedByIdOrderByInstallmentNumberAsc(
+            String installmentGroupId, Long createdById);
 
     // Meses (yyyy-MM) que já têm ocorrência gerada para esta regra.
     // A geração preguiçosa consulta isto para saber o que falta
@@ -44,13 +44,13 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long>,
     // por linha do arquivo.
     @Query("""
             SELECT t.date, t.amount, t.type, t.description FROM Transaction t
-            WHERE t.user.id = :userId
+            WHERE t.createdBy.id = :createdById
             AND t.account.id = :accountId
             AND t.date >= :start
             AND t.date <= :end
             """)
     List<Object[]> findExistingForImport(
-            @Param("userId") Long userId,
+            @Param("createdById") Long createdById,
             @Param("accountId") Long accountId,
             @Param("start") LocalDate start,
             @Param("end") LocalDate end
@@ -58,13 +58,13 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long>,
 
     @Query("""
             SELECT COALESCE(SUM(t.amount), 0) FROM Transaction t
-            WHERE t.user.id = :userId
+            WHERE t.createdBy.id = :createdById
             AND t.type = :type
             AND t.date >= :start
             AND t.date < :endExclusive
             """)
     BigDecimal sumByUserAndTypeAndPeriod(
-            @Param("userId") Long userId,
+            @Param("createdById") Long createdById,
             @Param("type") TransactionType type,
             @Param("start") LocalDate start,
             @Param("endExclusive") LocalDate endExclusive
@@ -73,14 +73,14 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long>,
     @Query("""
             SELECT t.category.id, t.category.name, t.category.color, COALESCE(SUM(t.amount), 0)
             FROM Transaction t
-            WHERE t.user.id = :userId
+            WHERE t.createdBy.id = :createdById
             AND t.type = 'EXPENSE'
             AND t.date BETWEEN :startDate AND :endDate
             GROUP BY t.category.id, t.category.name, t.category.color
             ORDER BY SUM(t.amount) DESC
             """)
     List<Object[]> sumExpensesByCategory(
-            @Param("userId") Long userId,
+            @Param("createdById") Long createdById,
             @Param("startDate") LocalDate startDate,
             @Param("endDate") LocalDate endDate
     );
@@ -93,7 +93,7 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long>,
     @Query("""
             SELECT t.category.id, COALESCE(SUM(t.amount), 0)
             FROM Transaction t
-            WHERE t.user.id = :userId
+            WHERE t.createdBy.id = :createdById
             AND t.type = 'EXPENSE'
             AND t.category.id IN :categoryIds
             AND t.date >= :start
@@ -101,7 +101,7 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long>,
             GROUP BY t.category.id
             """)
     List<Object[]> sumExpensesByCategoryIdsAndPeriod(
-            @Param("userId") Long userId,
+            @Param("createdById") Long createdById,
             @Param("categoryIds") Collection<Long> categoryIds,
             @Param("start") LocalDate start,
             @Param("endExclusive") LocalDate endExclusive
@@ -112,13 +112,13 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long>,
                    COALESCE(SUM(CASE WHEN t.type = 'INCOME' THEN t.amount ELSE 0 END), 0),
                    COALESCE(SUM(CASE WHEN t.type = 'EXPENSE' THEN t.amount ELSE 0 END), 0)
             FROM Transaction t
-            WHERE t.user.id = :userId
+            WHERE t.createdBy.id = :createdById
             AND t.date >= :startDate
             GROUP BY EXTRACT(YEAR FROM t.date), EXTRACT(MONTH FROM t.date)
             ORDER BY EXTRACT(YEAR FROM t.date), EXTRACT(MONTH FROM t.date)
             """)
     List<Object[]> findMonthlyEvolution(
-            @Param("userId") Long userId,
+            @Param("createdById") Long createdById,
             @Param("startDate") LocalDate startDate
     );
 }
