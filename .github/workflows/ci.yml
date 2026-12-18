@@ -97,6 +97,46 @@ jobs:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         run: ./mvnw -B org.sonarsource.scanner.maven:sonar-maven-plugin:sonar
 
+  # Quebra de contrato: compara o snapshot do OpenAPI
+  # (docs/openapi.json) com o da base e reprova mudança incompatível
+  # (rota removida, campo removido/renomeado, tipo alterado) usando o
+  # oasdiff, ferramenta gratuita de diff de OpenAPI. O teste de
+  # contrato (OpenApiContractIT) já obriga o snapshot a acompanhar o
+  # código; este job é quem diz se a mudança que entrou no snapshot
+  # quebra quem consome a API. Mudança compatível (campo novo, rota
+  # nova) passa. Ver ADR 0008.
+  contrato:
+    name: Quebra de contrato (oasdiff)
+    runs-on: ubuntu-latest
+    steps:
+      # Histórico completo para alcançar o commit da base (o pai do
+      # push ou a base do pull request) e ler o snapshot dele.
+      - name: Baixar o código
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Comparar snapshot com o da base
+        env:
+          # Em pull request, a base é o commit alvo; em push direto
+          # (o fluxo normal deste repositório), é o commit anterior.
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ]; then
+            echo "Sem commit base para comparar (primeiro push da branch); pulando."
+            exit 0
+          fi
+          if ! git cat-file -e "$BASE_SHA:docs/openapi.json" 2>/dev/null; then
+            echo "A base ainda não tinha docs/openapi.json (snapshot nasceu neste diff); pulando."
+            exit 0
+          fi
+          git show "$BASE_SHA:docs/openapi.json" > /tmp/openapi-base.json
+          # --fail-on ERR: só mudança incompatível de verdade reprova;
+          # aviso e informação aparecem no log sem travar o CI.
+          docker run --rm -v /tmp:/base:ro -v "$PWD/docs:/atual:ro" \
+            tufin/oasdiff:latest breaking /base/openapi-base.json /atual/openapi.json \
+            --fail-on ERR
+
   docker:
     name: Build da imagem Docker
     runs-on: ubuntu-latest

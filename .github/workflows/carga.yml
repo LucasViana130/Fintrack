@@ -1,0 +1,142 @@
+# Teste de carga com k6 (Fase 4 do plano "pleno").
+#
+# Por que um workflow separado, fora do ci.yml: carga não deve pesar toda
+# pipeline. Aqui o smoke roda só quando o próprio teste muda (para provar
+# que o script continua funcionando) e o perfil de carga, maior, só roda
+# manualmente. O cenário, os perfis e a linha de base estão em
+# load/README.md.
+#
+# Contra o quê ele roda: a stack descartável do docker compose, subida
+# neste runner — o mesmo caminho do smoke test do CI principal. Nunca
+# contra produção (Render Free): além de medir o plano gratuito em vez do
+# código, derrubaria o serviço para uso real. O script ainda tem uma
+# trava própria que recusa BASE_URL de onrender.com/vercel.app.
+
+name: Carga (k6)
+
+on:
+  # Execução manual, com escolha do perfil. É o único caminho do perfil
+  # "carga" (maior e mais longo); o padrão é o smoke curto.
+  workflow_dispatch:
+    inputs:
+      perfil:
+        description: "Perfil de carga (smoke = curto; carga = maior, ~5 min)"
+        required: true
+        default: smoke
+        type: choice
+        options:
+          - smoke
+          - carga
+
+  # Em push, só quando o teste de carga muda — e sempre no perfil smoke
+  # (sem input, o PERFIL abaixo cai no padrão). Push comum de código não
+  # dispara este workflow: quem valida código é o ci.yml.
+  push:
+    paths:
+      - "load/**"
+      - ".github/workflows/carga.yml"
+
+# Permissão mínima: o workflow só lê o código e sobe containers locais.
+# Nada de escrever no repositório ou publicar qualquer coisa.
+permissions:
+  contents: read
+
+jobs:
+  carga:
+    name: k6 contra a stack do compose
+    runs-on: ubuntu-latest
+    # Teto generoso para o perfil de carga (~5 min de teste) somado ao
+    # build da imagem e à subida da stack, sem deixar um job travado
+    # ocupar o runner indefinidamente.
+    timeout-minutes: 20
+    env:
+      # A stack do compose neste runner. Nunca a URL de produção.
+      BASE_URL: http://localhost:8080
+      # No workflow_dispatch vem do input; em push não há input e vale o
+      # smoke.
+      PERFIL: ${{ inputs.perfil || 'smoke' }}
+    steps:
+      # Actions fixadas por SHA completo (com a versão no comentário),
+      # como o Sonar já pediu neste repositório (S7637): tag pode ser
+      # movida, SHA não.
+      - name: Baixar o código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Mesmo caminho de quem clona o repositório e do smoke test do CI:
+      # o .env.example tem só valores descartáveis de desenvolvimento, e
+      # usá-lo aqui também prova que o exemplo está completo.
+      - name: Preparar .env a partir do exemplo
+        run: cp .env.example .env
+
+      - name: Validar o docker-compose
+        run: docker compose config --quiet
+
+      - name: Subir banco e API
+        run: docker compose up -d --build
+
+      # Espera ativa igual à do ci.yml: readiness do Actuator em 200
+      # (processo e banco de pé), /api-docs em 200 (perfil dev) e rota
+      # protegida sem token em 401 (segurança de pé). Só então o k6 entra:
+      # medir uma API ainda subindo contaminaria o resultado.
+      - name: Esperar a API responder
+        run: |
+          for tentativa in $(seq 1 60); do
+            saude=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8080/actuator/health/readiness || true)
+            docs=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8080/api-docs || true)
+            protegida=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8080/api/accounts || true)
+            if [ "$saude" = "200" ] && [ "$docs" = "200" ] && [ "$protegida" = "401" ]; then
+              echo "API de pé: readiness=$saude, /api-docs=$docs, /api/accounts sem token=$protegida"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "A API não respondeu como esperado em ~2 minutos."
+          exit 1
+
+      # Action oficial da Grafana para instalar o k6 no runner. A versão
+      # do k6 é fixada para as rodadas serem comparáveis entre si; subir
+      # de versão é uma mudança consciente, não um efeito colateral de
+      # "latest". O script é executado direto com "k6 run" abaixo (sem a
+      # run-k6-action), porque não usamos Grafana Cloud: tudo roda local
+      # neste runner, custo zero.
+      - name: Instalar o k6
+        uses: grafana/setup-k6-action@43b9fc21641a76002687994433dd586f56e791b1 # v1.2.2
+        with:
+          k6-version: "2.3.0"
+
+      # O --summary-export grava o resumo (p95 por rota, taxa de erro,
+      # checks) em JSON, guardado como artifact no passo seguinte. Se um
+      # threshold de sanidade falhar, o k6 sai com código diferente de
+      # zero e este passo reprova o job — como deve ser.
+      - name: Rodar o teste de carga
+        run: |
+          k6 version
+          k6 run \
+            -e BASE_URL="$BASE_URL" \
+            -e PERFIL="$PERFIL" \
+            --summary-export=load/resumo-k6.json \
+            load/fintrack-carga.js
+
+      # O resumo fica disponível para download mesmo quando o teste falha:
+      # é justamente na falha que a gente quer ver p95, erro e checks.
+      - name: Guardar resumo do k6
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: resumo-k6
+          path: load/resumo-k6.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+      # Se algo falhar, o log da API é a primeira coisa a olhar (erro de
+      # conexão, migration, variável faltando).
+      - name: Mostrar logs em caso de falha
+        if: failure()
+        run: docker compose logs api db
+
+      # Derruba tudo sempre, inclusive o volume: o runner é descartável,
+      # mas a limpeza explícita evita que um passo futuro herde banco
+      # sujo desta execução.
+      - name: Derrubar a stack
+        if: always()
+        run: docker compose down -v

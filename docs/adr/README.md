@@ -13,3 +13,4 @@ Um ADR não é documentação de como o código funciona hoje; é o registro de 
 | [0005](0005-parser-csv-proprio.md) | Parser CSV próprio na importação de extrato | Aceito |
 | [0006](0006-saldo-calculado.md) | Saldo calculado a partir de transações e transferências | Aceito |
 | [0007](0007-observabilidade-local.md) | Observabilidade local completa, produção fechada | Aceito |
+| [0008](0008-contrato-openapi-snapshot.md) | Contrato travado pelo OpenAPI, sem Pact | Aceito |
