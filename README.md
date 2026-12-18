@@ -305,7 +305,7 @@ A documentação interativa completa (Swagger) fica disponível no perfil `dev`.
 ./mvnw verify   # unitários + integração (Testcontainers) + cobertura JaCoCo
 ```
 
-São 242 testes unitários cobrindo services, parser de CSV, filtros de segurança e observabilidade, com relógio injetável nos testes que dependem de data. Os testes de integração sobem um PostgreSQL real via Testcontainers e validam a aplicação inteira, incluindo as migrations. O relatório de cobertura do JaCoCo sai em `target/site/jacoco`.
+São 252 testes unitários cobrindo services, parser de CSV, filtros de segurança e observabilidade, com relógio injetável nos testes que dependem de data. Os testes de integração sobem um PostgreSQL real via Testcontainers e validam a aplicação inteira, incluindo as migrations. O relatório de cobertura do JaCoCo sai em `target/site/jacoco`.
 
 O CI (GitHub Actions) roda a cada push e pull request com três jobs: testes unitários e de integração, build da imagem Docker e um smoke test que sobe o `docker-compose` de verdade e espera o readiness responder. Depois dos testes, a análise de qualidade roda no [SonarQube Cloud](https://sonarcloud.io/dashboard?id=LucasViana130_Fintrack), com a cobertura do JaCoCo e quality gate travando o CI. O deploy no Render é automático a cada push na `main`.
 

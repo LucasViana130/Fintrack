@@ -13,6 +13,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -66,10 +68,14 @@ class MonthlySummaryAlertServiceTest {
     }
 
     private MonthlySummaryAlertService serviceOn(String instant) {
+        return serviceOn(instant, "https://fintrack-web-rosy.vercel.app");
+    }
+
+    private MonthlySummaryAlertService serviceOn(String instant, String frontendUrl) {
         Clock clock = Clock.fixed(Instant.parse(instant), ZoneId.of("America/Sao_Paulo"));
         return new MonthlySummaryAlertService(preferenceRepository, userRepository,
                 transactionRepository, sendRepository, emailSender, clock,
-                "https://fintrack-web-rosy.vercel.app");
+                frontendUrl);
     }
 
     private void optedIn() {
@@ -241,5 +247,31 @@ class MonthlySummaryAlertServiceTest {
 
     private Object[] row(long id, String name, String total) {
         return new Object[]{id, name, "#000000", new BigDecimal(total)};
+    }
+
+    // A URL do front vem de variável de ambiente e pode vir com
+    // barra no fim; o link do e-mail não pode sair com barra dupla.
+    @ParameterizedTest
+    @ValueSource(strings = {"/", "///"})
+    @DisplayName("URL do front com barra no fim não gera link com barra dupla")
+    void checkMonthlySummary_frontendUrlWithTrailingSlashes_linkHasNoDoubleSlash(
+            String slashes) {
+        optedIn();
+        decemberTotals("5000.00", "3200.50");
+
+        serviceOn("2027-01-01T15:00:00Z",
+                "https://fintrack-web-rosy.vercel.app" + slashes)
+                .checkMonthlySummary();
+
+        ArgumentCaptor<String> text = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> html = ArgumentCaptor.forClass(String.class);
+        verify(emailSender).sendEmail(anyString(), anyString(), anyString(),
+                text.capture(), html.capture(), anyString());
+        assertThat(text.getValue())
+                .contains("https://fintrack-web-rosy.vercel.app/reports")
+                .doesNotContain("vercel.app//");
+        assertThat(html.getValue())
+                .contains("href=\"https://fintrack-web-rosy.vercel.app/reports\"")
+                .doesNotContain("vercel.app//");
     }
 }

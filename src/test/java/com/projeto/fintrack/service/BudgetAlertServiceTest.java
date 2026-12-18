@@ -17,6 +17,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -302,5 +304,36 @@ class BudgetAlertServiceTest {
 
         assertThat(BudgetAlertService.affectedBy(List.of(expense, sameMonth, income)))
                 .containsExactly(new AffectedCategoryMonth(7L, DECEMBER));
+    }
+
+    // A URL do front vem de variável de ambiente e pode vir com
+    // barra no fim; o link do e-mail não pode sair com barra dupla.
+    @ParameterizedTest
+    @ValueSource(strings = {"/", "///"})
+    @DisplayName("URL do front com barra no fim não gera link com barra dupla")
+    void check_frontendUrlWithTrailingSlashes_linkHasNoDoubleSlash(String slashes) {
+        alertsEnabled();
+        spentIn(DECEMBER, "850.00");
+        Clock clock = Clock.fixed(
+                Instant.parse("2026-12-14T15:00:00Z"), ZoneId.of("America/Sao_Paulo"));
+        BudgetAlertService serviceWithSlashes = new BudgetAlertService(
+                preferenceRepository, budgetRepository, transactionRepository,
+                sendRepository, emailSender, clock,
+                "https://fintrack-web-rosy.vercel.app" + slashes);
+
+        serviceWithSlashes.checkAfterExpenseChange(user,
+                List.of(new AffectedCategoryMonth(7L, DECEMBER)));
+
+        ArgumentCaptor<String> text = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> html = ArgumentCaptor.forClass(String.class);
+        verify(emailSender, times(1)).sendEmail(
+                anyString(), anyString(), anyString(),
+                text.capture(), html.capture(), anyString());
+        assertThat(text.getValue())
+                .contains("https://fintrack-web-rosy.vercel.app/budgets")
+                .doesNotContain("vercel.app//");
+        assertThat(html.getValue())
+                .contains("href=\"https://fintrack-web-rosy.vercel.app/budgets\"")
+                .doesNotContain("vercel.app//");
     }
 }

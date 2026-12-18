@@ -10,6 +10,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -288,5 +290,28 @@ class PasswordResetServiceTest {
         assertThatThrownBy(() -> service.resetPassword("token-que-nao-existe", "nova-senha-123"))
                 .isInstanceOf(BusinessException.class)
                 .hasMessage(PasswordResetService.INVALID_TOKEN_MESSAGE);
+    }
+
+    // A URL do front vem de variável de ambiente e pode vir com
+    // barra no fim; o link do e-mail não pode sair com barra dupla.
+    @ParameterizedTest
+    @ValueSource(strings = {"/", "///"})
+    @DisplayName("URL do front com barra no fim não gera link com barra dupla")
+    void forgotPassword_frontendUrlWithTrailingSlashes_linkHasNoDoubleSlash(String slashes) {
+        when(userRepository.findByEmailIgnoreCase(user.getEmail()))
+                .thenReturn(Optional.of(user));
+        PasswordResetService serviceWithSlashes = new PasswordResetService(
+                userRepository, tokenRepository, passwordEncoder,
+                refreshTokenService, emailSender, clock,
+                60, 3, "https://fintrack-web-rosy.vercel.app" + slashes);
+
+        serviceWithSlashes.forgotPassword(user.getEmail());
+
+        ArgumentCaptor<String> link = ArgumentCaptor.forClass(String.class);
+        verify(emailSender).sendPasswordReset(
+                eq(user.getEmail()), eq(user.getName()), link.capture());
+        assertThat(link.getValue())
+                .startsWith("https://fintrack-web-rosy.vercel.app/reset-password?token=")
+                .doesNotContain("vercel.app//");
     }
 }

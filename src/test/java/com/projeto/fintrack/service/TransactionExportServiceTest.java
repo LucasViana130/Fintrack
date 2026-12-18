@@ -33,6 +33,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 
 /**
@@ -65,7 +66,7 @@ class TransactionExportServiceTest {
         user = TestFixtures.user(1L);
         account = TestFixtures.account(10L, user);
         category = TestFixtures.category(20L, user);
-        given(userService.getAuthenticatedUser()).willReturn(user);
+        lenient().when(userService.getAuthenticatedUser()).thenReturn(user);
     }
 
     private Transaction transaction(TransactionType type, String amount,
@@ -189,5 +190,44 @@ class TransactionExportServiceTest {
         assertThat(rows.get(1).type()).isEqualTo(TransactionType.EXPENSE);
         assertThat(rows.get(1).amount()).isEqualByComparingTo("1234.56");
         assertThat(rows.get(1).description()).isEqualTo("Mercado; semanal");
+    }
+
+    // O record guarda o conteúdo num array, então equals/hashCode
+    // foram sobrescritos para comparar o conteúdo, não a referência
+    // do array. Estes dois testes travam esse comportamento.
+    @Test
+    @DisplayName("arquivos com mesmo nome e conteúdo são iguais e têm o mesmo hash")
+    void exportedCsv_sameNameAndContent_areEqualWithSameHash() {
+        TransactionExportService.ExportedCsv first =
+                new TransactionExportService.ExportedCsv(
+                        "fintrack-transacoes-2026-03-15.csv",
+                        "conteúdo".getBytes(StandardCharsets.UTF_8));
+        TransactionExportService.ExportedCsv second =
+                new TransactionExportService.ExportedCsv(
+                        "fintrack-transacoes-2026-03-15.csv",
+                        "conteúdo".getBytes(StandardCharsets.UTF_8));
+
+        assertThat(first).isEqualTo(second);
+        assertThat(first.hashCode()).isEqualTo(second.hashCode());
+        // O toString mostra nome e tamanho, sem despejar o arquivo
+        // inteiro num log.
+        assertThat(first.toString()).isEqualTo(
+                "ExportedCsv[filename=fintrack-transacoes-2026-03-15.csv, content="
+                        + first.content().length + " bytes]");
+    }
+
+    @Test
+    @DisplayName("nome ou conteúdo diferente, null e outro tipo não são iguais")
+    void exportedCsv_differentNameOrContent_areNotEqual() {
+        TransactionExportService.ExportedCsv csv =
+                new TransactionExportService.ExportedCsv(
+                        "a.csv", "um".getBytes(StandardCharsets.UTF_8));
+
+        assertThat(csv).isNotEqualTo(new TransactionExportService.ExportedCsv(
+                "b.csv", "um".getBytes(StandardCharsets.UTF_8)));
+        assertThat(csv).isNotEqualTo(new TransactionExportService.ExportedCsv(
+                "a.csv", "dois".getBytes(StandardCharsets.UTF_8)));
+        assertThat(csv).isNotEqualTo(null);
+        assertThat(csv).isNotEqualTo("a.csv");
     }
 }

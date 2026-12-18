@@ -15,6 +15,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -222,5 +224,34 @@ class RecurringAlertServiceTest {
         verify(sendRepository, never()).saveAll(any());
         verify(emailSender, never()).sendEmail(
                 anyString(), anyString(), anyString(), anyString(), anyString(), anyString());
+    }
+
+    // A URL do front vem de variável de ambiente e pode vir com
+    // barra no fim; o link do e-mail não pode sair com barra dupla.
+    @ParameterizedTest
+    @ValueSource(strings = {"/", "///"})
+    @DisplayName("URL do front com barra no fim não gera link com barra dupla")
+    void checkDueSoon_frontendUrlWithTrailingSlashes_linkHasNoDoubleSlash(String slashes) {
+        optedInWithRules(rule(10L, 16));
+        Clock clock = Clock.fixed(
+                Instant.parse("2026-12-14T12:00:00Z"), ZoneId.of("America/Sao_Paulo"));
+        RecurringAlertService serviceWithSlashes = new RecurringAlertService(
+                preferenceRepository, userRepository, recurringRepository,
+                sendRepository, emailSender, clock,
+                "https://fintrack-web-rosy.vercel.app" + slashes);
+
+        serviceWithSlashes.checkDueSoon();
+
+        ArgumentCaptor<String> text = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> html = ArgumentCaptor.forClass(String.class);
+        verify(emailSender, times(1)).sendEmail(
+                anyString(), anyString(), anyString(),
+                text.capture(), html.capture(), anyString());
+        assertThat(text.getValue())
+                .contains("https://fintrack-web-rosy.vercel.app/recurring")
+                .doesNotContain("vercel.app//");
+        assertThat(html.getValue())
+                .contains("href=\"https://fintrack-web-rosy.vercel.app/recurring\"")
+                .doesNotContain("vercel.app//");
     }
 }
