@@ -100,10 +100,11 @@ public class TransactionExportService {
         PageRequest pageable = PageRequest.of(0, MAX_ROWS + 1,
                 Sort.by(Sort.Direction.ASC, "date", "createdAt", "id"));
 
-        // Os mesmos filtros da listagem, sempre restritos ao dono:
-        // conta ou categoria de outra pessoa simplesmente não casa
-        // com nada e o arquivo sai só com o cabeçalho, sem vazar se
-        // aquele id existe.
+        // Os mesmos filtros e a mesma visibilidade da listagem:
+        // o que a pessoa vê no extrato (contas próprias e
+        // compartilhadas com ela), ela exporta. Conta ou categoria
+        // sem acesso simplesmente não casa com nada e o arquivo sai
+        // só com o cabeçalho, sem vazar se aquele id existe.
         List<Transaction> transactions = transactionRepository.findAll(
                 TransactionSpec.filter(
                         user.getId(),

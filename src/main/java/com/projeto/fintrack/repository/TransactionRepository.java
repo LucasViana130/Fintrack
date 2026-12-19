@@ -20,13 +20,21 @@ import java.util.Optional;
 public interface TransactionRepository extends JpaRepository<Transaction, Long>,
         JpaSpecificationExecutor<Transaction> {
 
-    Optional<Transaction> findByIdAndCreatedById(Long id, Long createdById);
+    // Transação pelo id, com conta, dono da conta, categoria e autor
+    // já carregados. Não filtra por quem pede de propósito: quem
+    // decide se a pessoa pode ver/mexer é o AccountAccessService a
+    // partir da conta (dono, editor e leitor enxergam; terceiro
+    // recebe 404 no service, sem vazar existência).
+    @EntityGraph(attributePaths = {"account", "account.user", "category", "createdBy"})
+    @Query("SELECT t FROM Transaction t WHERE t.id = :id")
+    Optional<Transaction> findByIdWithDetails(@Param("id") Long id);
 
-    // Todas as parcelas de um parcelamento do usuário, em ordem.
-    // Filtrar também pelo dono é o que faz grupo de outro usuário
-    // parecer inexistente (404) em vez de vazar a existência dele.
-    List<Transaction> findByInstallmentGroupIdAndCreatedByIdOrderByInstallmentNumberAsc(
-            String installmentGroupId, Long createdById);
+    // Todas as parcelas de um parcelamento, em ordem. Como acima,
+    // a autorização é pela conta de cada parcela, no service: grupo
+    // de conta sem acesso parece inexistente (404).
+    @EntityGraph(attributePaths = {"account", "account.user", "category", "createdBy"})
+    List<Transaction> findByInstallmentGroupIdOrderByInstallmentNumberAsc(
+            String installmentGroupId);
 
     // Meses (yyyy-MM) que já têm ocorrência gerada para esta regra.
     // A geração preguiçosa consulta isto para saber o que falta
@@ -35,7 +43,7 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long>,
     List<String> findReferenceMonthsByRecurringId(@Param("recurringId") Long recurringId);
 
     @Override
-    @EntityGraph(attributePaths = {"account", "category"})
+    @EntityGraph(attributePaths = {"account", "account.user", "category", "createdBy"})
     Page<Transaction> findAll(Specification<Transaction> spec, Pageable pageable);
 
     // Transações já lançadas na conta dentro do período do extrato,

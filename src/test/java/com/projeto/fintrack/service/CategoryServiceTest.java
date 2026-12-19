@@ -1,7 +1,9 @@
 package com.projeto.fintrack.service;
 
+import com.projeto.fintrack.domain.entity.Account;
 import com.projeto.fintrack.domain.entity.Category;
 import com.projeto.fintrack.domain.entity.User;
+import com.projeto.fintrack.domain.enums.AccountRole;
 import com.projeto.fintrack.domain.enums.TransactionType;
 import com.projeto.fintrack.domain.exception.BusinessException;
 import com.projeto.fintrack.domain.exception.ResourceNotFoundException;
@@ -47,6 +49,8 @@ class CategoryServiceTest {
     private CategoryMapper categoryMapper;
     @Mock
     private UserService userService;
+    @Mock
+    private AccountAccessService accountAccessService;
 
     @InjectMocks
     private CategoryService service;
@@ -110,7 +114,36 @@ class CategoryServiceTest {
         given(categoryMapper.toResponse(defaultCategory)).willReturn(defaultResponse);
         given(categoryMapper.toResponse(category)).willReturn(ownResponse);
 
-        assertThat(service.listAll()).containsExactly(defaultResponse, ownResponse);
+        assertThat(service.listAll(null)).containsExactly(defaultResponse, ownResponse);
+    }
+
+    @Test
+    @DisplayName("com accountId compartilhado, lista padrão + categorias da dona da conta")
+    void listAll_sharedAccountId_returnsOwnerCategories() {
+        // Conta 10 da dona (usuária 2), compartilhada com o usuário 1
+        // como leitor: a lista para lançar nela é o livro-caixa dela.
+        User owner = TestFixtures.user(2L);
+        Account shared = TestFixtures.account(10L, owner);
+        Category ownerCategory = TestFixtures.category(20L, owner);
+        CategoryResponse ownerResponse = response(20L, "Alimentação", false);
+        given(accountAccessService.requireAccess(10L, user, AccountRole.VIEWER))
+                .willReturn(new AccountAccessService.AccountAccess(shared, AccountRole.VIEWER));
+        given(categoryRepository.findAllAvailableForUser(2L)).willReturn(List.of(ownerCategory));
+        given(categoryMapper.toResponse(ownerCategory)).willReturn(ownerResponse);
+
+        assertThat(service.listAll(10L)).containsExactly(ownerResponse);
+    }
+
+    @Test
+    @DisplayName("com accountId sem acesso, listar categorias responde 404")
+    void listAll_outsiderAccountId_throwsResourceNotFound() {
+        given(accountAccessService.requireAccess(10L, user, AccountRole.VIEWER))
+                .willThrow(new ResourceNotFoundException("Conta", 10L));
+
+        assertThatThrownBy(() -> service.listAll(10L))
+                .isInstanceOf(ResourceNotFoundException.class)
+                .hasMessage("Conta com id 10 não encontrado.");
+        verify(categoryRepository, never()).findAllAvailableForUser(any());
     }
 
     @Test

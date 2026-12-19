@@ -886,6 +886,14 @@
           "account": {
             "$ref": "#/components/schemas/AccountResponse"
           },
+          "accountRole": {
+            "enum": [
+              "VIEWER",
+              "EDITOR",
+              "OWNER"
+            ],
+            "type": "string"
+          },
           "amount": {
             "type": "number"
           },
@@ -894,6 +902,9 @@
           },
           "createdAt": {
             "format": "date-time",
+            "type": "string"
+          },
+          "createdByName": {
             "type": "string"
           },
           "date": {
@@ -2428,7 +2439,19 @@
     },
     "/api/categories": {
       "get": {
+        "description": "Sem accountId, as personalizadas são as do usuário. Com accountId de uma conta acessível (própria ou compartilhada), são as do dono da conta: é a lista para lançar nela.",
         "operationId": "listAll_3",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "accountId",
+            "required": false,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -2499,7 +2522,7 @@
             "Bearer Authentication": []
           }
         ],
-        "summary": "Listar categorias padrão + personalizadas do usuário",
+        "summary": "Listar categorias padrão + personalizadas",
         "tags": [
           "Categorias"
         ]

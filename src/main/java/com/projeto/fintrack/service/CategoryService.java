@@ -2,8 +2,10 @@ package com.projeto.fintrack.service;
 
 import com.projeto.fintrack.dto.request.CategoryRequest;
 import com.projeto.fintrack.dto.response.CategoryResponse;
+import com.projeto.fintrack.domain.entity.Account;
 import com.projeto.fintrack.domain.entity.Category;
 import com.projeto.fintrack.domain.entity.User;
+import com.projeto.fintrack.domain.enums.AccountRole;
 import com.projeto.fintrack.domain.exception.BusinessException;
 import com.projeto.fintrack.domain.exception.ResourceNotFoundException;
 import com.projeto.fintrack.mapper.CategoryMapper;
@@ -21,6 +23,7 @@ public class CategoryService {
     private final CategoryRepository categoryRepository;
     private final CategoryMapper categoryMapper;
     private final UserService userService;
+    private final AccountAccessService accountAccessService;
 
     @Transactional
     public CategoryResponse create(CategoryRequest request) {
@@ -41,10 +44,26 @@ public class CategoryService {
         return categoryMapper.toResponse(categoryRepository.save(category));
     }
 
+    /**
+     * Categorias que a pessoa pode escolher.
+     *
+     * <p>Sem {@code accountId}: padrão + próprias, como sempre foi.
+     * Com {@code accountId}: padrão + <b>do dono daquela conta</b>,
+     * somente leitura — é a lista para lançar numa conta
+     * compartilhada, onde a categoria pertence ao livro-caixa da
+     * conta, não a quem lança. Exige acesso à conta (leitor também
+     * lista, para entender o extrato); terceiro recebe 404.
+     */
     @Transactional(readOnly = true)
-    public List<CategoryResponse> listAll() {
+    public List<CategoryResponse> listAll(Long accountId) {
         User user = userService.getAuthenticatedUser();
-        return categoryRepository.findAllAvailableForUser(user.getId())
+        Long bookOwnerId = user.getId();
+        if (accountId != null) {
+            Account account = accountAccessService
+                    .requireAccess(accountId, user, AccountRole.VIEWER).account();
+            bookOwnerId = account.getUser().getId();
+        }
+        return categoryRepository.findAllAvailableForUser(bookOwnerId)
                 .stream()
                 .map(categoryMapper::toResponse)
                 .toList();

@@ -4,9 +4,10 @@ import com.projeto.fintrack.domain.entity.Account;
 import com.projeto.fintrack.domain.entity.Category;
 import com.projeto.fintrack.domain.entity.Transaction;
 import com.projeto.fintrack.domain.entity.User;
+import com.projeto.fintrack.domain.enums.AccountRole;
+import com.projeto.fintrack.domain.enums.TransactionType;
 import com.projeto.fintrack.domain.exception.BusinessException;
 import com.projeto.fintrack.domain.exception.ResourceNotFoundException;
-import com.projeto.fintrack.domain.enums.TransactionType;
 import com.projeto.fintrack.dto.request.InstallmentRequest;
 import com.projeto.fintrack.dto.request.TransactionFilterRequest;
 import com.projeto.fintrack.dto.request.TransactionRequest;
@@ -14,7 +15,6 @@ import com.projeto.fintrack.dto.response.PageResponse;
 import com.projeto.fintrack.dto.response.TransactionResponse;
 import com.projeto.fintrack.mapper.TransactionMapper;
 import com.projeto.fintrack.observability.BusinessMetrics;
-import com.projeto.fintrack.repository.AccountRepository;
 import com.projeto.fintrack.repository.CategoryRepository;
 import com.projeto.fintrack.repository.TransactionRepository;
 import com.projeto.fintrack.repository.spec.TransactionSpec;
@@ -27,14 +27,32 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
+/**
+ * Transações, com a autorização do compartilhamento.
+ *
+ * <p>A regra que atravessa todos os métodos: visibilidade e escrita
+ * são pela <b>conta</b>, não pelo autor do lançamento. Dono e editor
+ * criam, editam e excluem qualquer lançamento da conta (inclusive um
+ * do outro); leitor só lê; terceiro recebe 404, como se a transação
+ * não existisse. Quem decide o papel é o {@link AccountAccessService}
+ * — aqui só se traduz o "sem acesso" dele para o 404 da transação,
+ * para a resposta não revelar nem a conta.
+ *
+ * <p>Categoria segue o livro-caixa da conta: numa conta
+ * compartilhada, o editor lança com categoria padrão ou do dono da
+ * conta, nunca com uma categoria própria dele. É o que mantém
+ * relatório e orçamento do dono coerentes.
+ */
 @Service
 @RequiredArgsConstructor
 public class TransactionService {
 
     private final TransactionRepository transactionRepository;
-    private final AccountRepository accountRepository;
+    private final AccountAccessService accountAccessService;
     private final CategoryRepository categoryRepository;
     private final TransactionMapper transactionMapper;
     private final UserService userService;
@@ -46,8 +64,9 @@ public class TransactionService {
     public TransactionResponse create(TransactionRequest request) {
         User user = userService.getAuthenticatedUser();
 
-        Account account = getActiveAccountOfUser(request.accountId(), user.getId());
-        Category category = getActiveCategoryForUser(request.categoryId(), user.getId());
+        AccountAccessService.AccountAccess access = requireWritableAccount(request.accountId(), user);
+        Account account = access.account();
+        Category category = getCategoryOfAccountBook(request.categoryId(), account);
 
         validateCategoryType(request.type(), category);
 
@@ -67,7 +86,7 @@ public class TransactionService {
         // que mexe em despesa passa por ela (ver BudgetAlertService).
         budgetAlertService.checkAfterExpenseChange(
                 user, BudgetAlertService.affectedBy(List.of(saved)));
-        return transactionMapper.toResponse(saved);
+        return transactionMapper.toResponse(saved, access.role());
     }
 
     // Não é readOnly de propósito: antes de listar, a geração
@@ -89,6 +108,15 @@ public class TransactionService {
         // Devolve o envelope próprio da API, não o PageImpl do
         // Spring Data: o JSON dele é detalhe interno e instável
         // entre versões (ver PageResponse).
+        // Papel da pessoa em cada conta visível, para cada linha do
+        // extrato saber se oferece editar/excluir sem a tela cruzar
+        // listas. Conta própria inativa não vem em listAccessible
+        // (só ativas), mas as transações dela continuam visíveis
+        // para o dono — daí o papel OWNER direto no mapa abaixo.
+        Map<Long, AccountRole> roles = accountAccessService.listAccessible(user).stream()
+                .collect(Collectors.toMap(
+                        access -> access.account().getId(),
+                        AccountAccessService.AccountAccess::role));
         return PageResponse.from(transactionRepository.findAll(
                 TransactionSpec.filter(
                         user.getId(),
@@ -99,26 +127,31 @@ public class TransactionService {
                         filter.accountId()
                 ),
                 pageable
-        ).map(transactionMapper::toResponse));
+        ).map(transaction -> transactionMapper.toResponse(transaction,
+                roleIn(transaction.getAccount(), user, roles))));
     }
 
     @Transactional(readOnly = true)
     public TransactionResponse findById(Long id) {
         User user = userService.getAuthenticatedUser();
-        Transaction transaction = transactionRepository.findByIdAndCreatedById(id, user.getId())
-                .orElseThrow(() -> new ResourceNotFoundException("Transação", id));
-        return transactionMapper.toResponse(transaction);
+        Transaction transaction = getTransaction(id);
+        AccountRole role = requireRoleIn(transaction, user, AccountRole.VIEWER);
+        return transactionMapper.toResponse(transaction, role);
     }
 
     @Transactional
     public TransactionResponse update(Long id, TransactionRequest request) {
         User user = userService.getAuthenticatedUser();
 
-        Transaction transaction = transactionRepository.findByIdAndCreatedById(id, user.getId())
-                .orElseThrow(() -> new ResourceNotFoundException("Transação", id));
-
-        Account account = getActiveAccountOfUser(request.accountId(), user.getId());
-        Category category = getActiveCategoryForUser(request.categoryId(), user.getId());
+        Transaction transaction = getTransaction(id);
+        // Editar exige editor na conta onde o lançamento está hoje e,
+        // se ele for movido, editor também na conta de destino: sem
+        // isso, editor moveria lançamento do dono para a conta
+        // privada dele e o extrato do dono perderia o registro.
+        requireRoleIn(transaction, user, AccountRole.EDITOR);
+        AccountAccessService.AccountAccess access = requireWritableAccount(request.accountId(), user);
+        Account account = access.account();
+        Category category = getCategoryOfAccountBook(request.categoryId(), account);
 
         validateCategoryType(request.type(), category);
 
@@ -137,14 +170,14 @@ public class TransactionService {
         Transaction saved = transactionRepository.save(transaction);
         affected.addAll(BudgetAlertService.affectedBy(List.of(saved)));
         budgetAlertService.checkAfterExpenseChange(user, affected);
-        return transactionMapper.toResponse(saved);
+        return transactionMapper.toResponse(saved, access.role());
     }
 
     @Transactional
     public void delete(Long id) {
         User user = userService.getAuthenticatedUser();
-        Transaction transaction = transactionRepository.findByIdAndCreatedById(id, user.getId())
-                .orElseThrow(() -> new ResourceNotFoundException("Transação", id));
+        Transaction transaction = getTransaction(id);
+        requireRoleIn(transaction, user, AccountRole.EDITOR);
         List<BudgetAlertService.AffectedCategoryMonth> affected =
                 BudgetAlertService.affectedBy(List.of(transaction));
         transactionRepository.delete(transaction);
@@ -169,8 +202,9 @@ public class TransactionService {
     public List<TransactionResponse> createInstallments(InstallmentRequest request) {
         User user = userService.getAuthenticatedUser();
 
-        Account account = getActiveAccountOfUser(request.accountId(), user.getId());
-        Category category = getActiveCategoryForUser(request.categoryId(), user.getId());
+        AccountAccessService.AccountAccess access = requireWritableAccount(request.accountId(), user);
+        Account account = access.account();
+        Category category = getCategoryOfAccountBook(request.categoryId(), account);
 
         validateCategoryType(request.type(), category);
 
@@ -206,7 +240,7 @@ public class TransactionService {
         budgetAlertService.checkAfterExpenseChange(
                 user, BudgetAlertService.affectedBy(saved));
         return saved.stream()
-                .map(transactionMapper::toResponse)
+                .map(installment -> transactionMapper.toResponse(installment, access.role()))
                 .toList();
     }
 
@@ -219,10 +253,22 @@ public class TransactionService {
     public void deleteInstallmentGroup(String groupId) {
         User user = userService.getAuthenticatedUser();
         List<Transaction> installments = transactionRepository
-                .findByInstallmentGroupIdAndCreatedByIdOrderByInstallmentNumberAsc(groupId, user.getId());
+                .findByInstallmentGroupIdOrderByInstallmentNumberAsc(groupId);
         if (installments.isEmpty()) {
-            // Grupo inexistente e grupo de outro usuário respondem
-            // igual, para não revelar parcelamento alheio.
+            throw new ResourceNotFoundException("Parcelamento", groupId);
+        }
+        // Excluir o grupo exige editor em toda conta que ele toca
+        // (normalmente uma só; uma parcela pode ter sido movida).
+        // Terceiro recebe o mesmo 404 de grupo inexistente; leitor,
+        // que enxerga as parcelas, recebe 403.
+        try {
+            installments.stream()
+                    .map(Transaction::getAccount)
+                    .map(Account::getId)
+                    .distinct()
+                    .forEach(accountId -> accountAccessService.requireAccess(
+                            accountId, user, AccountRole.EDITOR));
+        } catch (ResourceNotFoundException e) {
             throw new ResourceNotFoundException("Parcelamento", groupId);
         }
         List<BudgetAlertService.AffectedCategoryMonth> affected =
@@ -259,17 +305,60 @@ public class TransactionService {
         return baseDescription.isEmpty() ? suffix : baseDescription + " " + suffix;
     }
 
-    private Account getActiveAccountOfUser(Long accountId, Long userId) {
-        Account account = accountRepository.findByIdAndUserId(accountId, userId)
-                .orElseThrow(() -> new ResourceNotFoundException("Conta", accountId));
-        if (!account.getActive()) {
+    /**
+     * Conta onde a pessoa pode lançar: dono ou editor, e ativa.
+     * Terceiro recebe 404 (a conta não vaza), leitor recebe 403 e
+     * conta própria inativa continua sendo o erro de negócio de
+     * sempre — para convidado, conta desativada nem aparece (404 do
+     * serviço de acesso), então o erro de inativa só alcança o dono.
+     */
+    private AccountAccessService.AccountAccess requireWritableAccount(Long accountId, User user) {
+        AccountAccessService.AccountAccess access =
+                accountAccessService.requireAccess(accountId, user, AccountRole.EDITOR);
+        if (!Boolean.TRUE.equals(access.account().getActive())) {
             throw new BusinessException("A conta selecionada está inativa.");
         }
-        return account;
+        return access;
     }
 
-    private Category getActiveCategoryForUser(Long categoryId, Long userId) {
-        return categoryRepository.findAvailableByIdForUser(categoryId, userId)
+    private Transaction getTransaction(Long id) {
+        return transactionRepository.findByIdWithDetails(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Transação", id));
+    }
+
+    /**
+     * Papel da pessoa na conta da transação, exigindo o mínimo.
+     * Sem acesso nenhum, o 404 é o da transação — responder "conta
+     * não encontrada" revelaria que há uma conta por trás.
+     */
+    private AccountRole requireRoleIn(Transaction transaction, User user, AccountRole minRole) {
+        try {
+            return accountAccessService.requireAccess(
+                    transaction.getAccount().getId(), user, minRole).role();
+        } catch (ResourceNotFoundException e) {
+            throw new ResourceNotFoundException("Transação", transaction.getId());
+        }
+    }
+
+    // Papel na conta para a listagem: mapa das contas acessíveis
+    // ativas, com dono resolvido direto (cobre a conta própria
+    // inativa, que não está no mapa).
+    private AccountRole roleIn(Account account, User user, Map<Long, AccountRole> roles) {
+        if (account.getUser().getId().equals(user.getId())) {
+            return AccountRole.OWNER;
+        }
+        return roles.get(account.getId());
+    }
+
+    /**
+     * Categoria do livro-caixa da conta: padrão do sistema ou do dono
+     * da conta. Categoria própria do editor não entra numa conta
+     * compartilhada — ela responderia 404 aqui, igual a categoria
+     * inexistente, porque a busca é pelo dono da conta, não por quem
+     * está lançando.
+     */
+    private Category getCategoryOfAccountBook(Long categoryId, Account account) {
+        return categoryRepository.findAvailableByIdForUser(categoryId, account.getUser().getId())
                 .orElseThrow(() -> new ResourceNotFoundException("Categoria", categoryId));
     }
 

@@ -30,9 +30,13 @@ public class CategoryController {
     }
 
     @GetMapping
-    @Operation(summary = "Listar categorias padrão + personalizadas do usuário")
-    public List<CategoryResponse> listAll() {
-        return categoryService.listAll();
+    @Operation(summary = "Listar categorias padrão + personalizadas",
+            description = "Sem accountId, as personalizadas são as do usuário. "
+                    + "Com accountId de uma conta acessível (própria ou compartilhada), "
+                    + "são as do dono da conta: é a lista para lançar nela.")
+    public List<CategoryResponse> listAll(
+            @RequestParam(required = false) Long accountId) {
+        return categoryService.listAll(accountId);
     }
 
     @GetMapping("/{id}")

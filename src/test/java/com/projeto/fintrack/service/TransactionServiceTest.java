@@ -4,7 +4,9 @@ import com.projeto.fintrack.domain.entity.Account;
 import com.projeto.fintrack.domain.entity.Category;
 import com.projeto.fintrack.domain.entity.Transaction;
 import com.projeto.fintrack.domain.entity.User;
+import com.projeto.fintrack.domain.enums.AccountRole;
 import com.projeto.fintrack.domain.enums.TransactionType;
+import com.projeto.fintrack.domain.exception.ForbiddenException;
 import com.projeto.fintrack.domain.exception.BusinessException;
 import com.projeto.fintrack.domain.exception.ResourceNotFoundException;
 import com.projeto.fintrack.dto.request.InstallmentRequest;
@@ -12,7 +14,6 @@ import com.projeto.fintrack.dto.request.TransactionFilterRequest;
 import com.projeto.fintrack.dto.request.TransactionRequest;
 import com.projeto.fintrack.dto.response.TransactionResponse;
 import com.projeto.fintrack.mapper.TransactionMapper;
-import com.projeto.fintrack.repository.AccountRepository;
 import com.projeto.fintrack.repository.CategoryRepository;
 import com.projeto.fintrack.repository.TransactionRepository;
 import com.projeto.fintrack.support.TestFixtures;
@@ -50,11 +51,12 @@ import static org.mockito.Mockito.verify;
  * com repositórios e mapper substituídos por mocks (dublês). Nenhum
  * Spring, nenhum banco — por isso rodam em milissegundos no {@code mvn test}.
  *
- * <p>As regras centrais aqui são de isolamento e consistência: uma
- * transação só pode usar conta e categoria do próprio usuário (ou
- * categoria padrão), a conta precisa estar ativa e o tipo da transação
- * precisa combinar com o tipo da categoria. Em qualquer falha, nada
- * pode ser salvo.
+ * <p>As regras centrais aqui são de autorização e consistência:
+ * visibilidade e escrita são pela conta (dono e editor mexem, leitor
+ * lê, terceiro recebe 404), a categoria é a do livro-caixa da conta
+ * (padrão ou do dono dela), a conta precisa estar ativa e o tipo da
+ * transação precisa combinar com o tipo da categoria. Em qualquer
+ * falha, nada pode ser salvo.
  */
 @ExtendWith(MockitoExtension.class)
 class TransactionServiceTest {
@@ -62,7 +64,7 @@ class TransactionServiceTest {
     @Mock
     private TransactionRepository transactionRepository;
     @Mock
-    private AccountRepository accountRepository;
+    private AccountAccessService accountAccessService;
     @Mock
     private CategoryRepository categoryRepository;
     @Mock
@@ -99,6 +101,19 @@ class TransactionServiceTest {
         given(userService.getAuthenticatedUser()).willReturn(user);
     }
 
+    // Acesso de dono à conta dada, como o AccountAccessService
+    // devolveria para a conta própria do usuário autenticado.
+    private void givenOwnerAccess(Account ownedAccount) {
+        given(accountAccessService.requireAccess(
+                ownedAccount.getId(), user, AccountRole.EDITOR))
+                .willReturn(new AccountAccessService.AccountAccess(ownedAccount, AccountRole.OWNER));
+    }
+
+    private void givenAccess(Account sharedAccount, AccountRole role, AccountRole minRole) {
+        given(accountAccessService.requireAccess(sharedAccount.getId(), user, minRole))
+                .willReturn(new AccountAccessService.AccountAccess(sharedAccount, role));
+    }
+
     // ---------- create ----------
 
     @Test
@@ -108,10 +123,10 @@ class TransactionServiceTest {
         Transaction saved = TestFixtures.transaction(user, account, category);
         saved.setId(99L);
         TransactionResponse expected = response(99L);
-        given(accountRepository.findByIdAndUserId(10L, 1L)).willReturn(Optional.of(account));
+        givenOwnerAccess(account);
         given(categoryRepository.findAvailableByIdForUser(20L, 1L)).willReturn(Optional.of(category));
         given(transactionRepository.save(any(Transaction.class))).willReturn(saved);
-        given(transactionMapper.toResponse(saved)).willReturn(expected);
+        given(transactionMapper.toResponse(saved, AccountRole.OWNER)).willReturn(expected);
 
         TransactionResponse result = service.create(request);
 
@@ -138,7 +153,8 @@ class TransactionServiceTest {
     void create_accountNotFoundOrFromAnotherUser_throwsResourceNotFound() {
         // Conta de outro usuário e conta inexistente são indistinguíveis
         // de propósito: a busca já filtra pelo dono e devolve vazio.
-        given(accountRepository.findByIdAndUserId(10L, 1L)).willReturn(Optional.empty());
+        given(accountAccessService.requireAccess(10L, user, AccountRole.EDITOR))
+                .willThrow(new ResourceNotFoundException("Conta", 10L));
 
         assertThatThrownBy(() -> service.create(TestFixtures.expenseRequest(10L, 20L)))
                 .isInstanceOf(ResourceNotFoundException.class)
@@ -150,7 +166,7 @@ class TransactionServiceTest {
     @DisplayName("rejeita transação em conta inativa")
     void create_inactiveAccount_throwsBusinessException() {
         account.setActive(false);
-        given(accountRepository.findByIdAndUserId(10L, 1L)).willReturn(Optional.of(account));
+        givenOwnerAccess(account);
 
         assertThatThrownBy(() -> service.create(TestFixtures.expenseRequest(10L, 20L)))
                 .isInstanceOf(BusinessException.class)
@@ -163,7 +179,7 @@ class TransactionServiceTest {
     void create_categoryUnavailable_throwsResourceNotFound() {
         // Quem decide a disponibilidade é a consulta do repositório
         // (ativa e própria ou padrão); vazio aqui vira "não encontrado".
-        given(accountRepository.findByIdAndUserId(10L, 1L)).willReturn(Optional.of(account));
+        givenOwnerAccess(account);
         given(categoryRepository.findAvailableByIdForUser(20L, 1L)).willReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.create(TestFixtures.expenseRequest(10L, 20L)))
@@ -176,7 +192,7 @@ class TransactionServiceTest {
     @DisplayName("rejeita transação cujo tipo difere do tipo da categoria")
     void create_typeDifferentFromCategory_throwsBusinessException() {
         category.setType(TransactionType.INCOME);
-        given(accountRepository.findByIdAndUserId(10L, 1L)).willReturn(Optional.of(account));
+        givenOwnerAccess(account);
         given(categoryRepository.findAvailableByIdForUser(20L, 1L)).willReturn(Optional.of(category));
 
         assertThatThrownBy(() -> service.create(TestFixtures.expenseRequest(10L, 20L)))
@@ -199,11 +215,12 @@ class TransactionServiceTest {
         TransactionRequest request = new TransactionRequest(11L, 21L, TransactionType.INCOME,
                 new BigDecimal("3000.00"), "Salário", LocalDate.of(2026, 3, 5));
         TransactionResponse expected = response(99L);
-        given(transactionRepository.findByIdAndCreatedById(99L, 1L)).willReturn(Optional.of(existing));
-        given(accountRepository.findByIdAndUserId(11L, 1L)).willReturn(Optional.of(newAccount));
+        given(transactionRepository.findByIdWithDetails(99L)).willReturn(Optional.of(existing));
+        givenOwnerAccess(account);
+        givenOwnerAccess(newAccount);
         given(categoryRepository.findAvailableByIdForUser(21L, 1L)).willReturn(Optional.of(incomeCategory));
         given(transactionRepository.save(existing)).willReturn(existing);
-        given(transactionMapper.toResponse(existing)).willReturn(expected);
+        given(transactionMapper.toResponse(existing, AccountRole.OWNER)).willReturn(expected);
 
         TransactionResponse result = service.update(99L, request);
 
@@ -220,7 +237,7 @@ class TransactionServiceTest {
     @Test
     @DisplayName("rejeita atualização de transação inexistente ou de outro usuário")
     void update_transactionNotFound_throwsResourceNotFound() {
-        given(transactionRepository.findByIdAndCreatedById(99L, 1L)).willReturn(Optional.empty());
+        given(transactionRepository.findByIdWithDetails(99L)).willReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.update(99L, TestFixtures.expenseRequest(10L, 20L)))
                 .isInstanceOf(ResourceNotFoundException.class)
@@ -235,8 +252,9 @@ class TransactionServiceTest {
         existing.setId(99L);
         Account inactive = TestFixtures.account(11L, user);
         inactive.setActive(false);
-        given(transactionRepository.findByIdAndCreatedById(99L, 1L)).willReturn(Optional.of(existing));
-        given(accountRepository.findByIdAndUserId(11L, 1L)).willReturn(Optional.of(inactive));
+        given(transactionRepository.findByIdWithDetails(99L)).willReturn(Optional.of(existing));
+        givenOwnerAccess(account);
+        givenOwnerAccess(inactive);
 
         assertThatThrownBy(() -> service.update(99L, TestFixtures.expenseRequest(11L, 20L)))
                 .isInstanceOf(BusinessException.class)
@@ -252,8 +270,8 @@ class TransactionServiceTest {
         Transaction existing = TestFixtures.transaction(user, account, category);
         existing.setId(99L);
         category.setType(TransactionType.INCOME);
-        given(transactionRepository.findByIdAndCreatedById(99L, 1L)).willReturn(Optional.of(existing));
-        given(accountRepository.findByIdAndUserId(10L, 1L)).willReturn(Optional.of(account));
+        given(transactionRepository.findByIdWithDetails(99L)).willReturn(Optional.of(existing));
+        givenOwnerAccess(account);
         given(categoryRepository.findAvailableByIdForUser(20L, 1L)).willReturn(Optional.of(category));
 
         assertThatThrownBy(() -> service.update(99L, TestFixtures.expenseRequest(10L, 20L)))
@@ -270,8 +288,9 @@ class TransactionServiceTest {
         Transaction existing = TestFixtures.transaction(user, account, category);
         existing.setId(99L);
         TransactionResponse expected = response(99L);
-        given(transactionRepository.findByIdAndCreatedById(99L, 1L)).willReturn(Optional.of(existing));
-        given(transactionMapper.toResponse(existing)).willReturn(expected);
+        given(transactionRepository.findByIdWithDetails(99L)).willReturn(Optional.of(existing));
+        givenAccess(account, AccountRole.OWNER, AccountRole.VIEWER);
+        given(transactionMapper.toResponse(existing, AccountRole.OWNER)).willReturn(expected);
 
         assertThat(service.findById(99L)).isEqualTo(expected);
     }
@@ -279,7 +298,7 @@ class TransactionServiceTest {
     @Test
     @DisplayName("transação inexistente ou de outro usuário resulta em não encontrado")
     void findById_notFound_throwsResourceNotFound() {
-        given(transactionRepository.findByIdAndCreatedById(99L, 1L)).willReturn(Optional.empty());
+        given(transactionRepository.findByIdWithDetails(99L)).willReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.findById(99L))
                 .isInstanceOf(ResourceNotFoundException.class)
@@ -291,7 +310,8 @@ class TransactionServiceTest {
     void delete_existing_deletesTransaction() {
         Transaction existing = TestFixtures.transaction(user, account, category);
         existing.setId(99L);
-        given(transactionRepository.findByIdAndCreatedById(99L, 1L)).willReturn(Optional.of(existing));
+        given(transactionRepository.findByIdWithDetails(99L)).willReturn(Optional.of(existing));
+        givenOwnerAccess(account);
 
         service.delete(99L);
 
@@ -301,7 +321,7 @@ class TransactionServiceTest {
     @Test
     @DisplayName("excluir transação inexistente ou de outro usuário resulta em não encontrado")
     void delete_notFound_throwsResourceNotFound() {
-        given(transactionRepository.findByIdAndCreatedById(99L, 1L)).willReturn(Optional.empty());
+        given(transactionRepository.findByIdWithDetails(99L)).willReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.delete(99L))
                 .isInstanceOf(ResourceNotFoundException.class)
@@ -318,9 +338,11 @@ class TransactionServiceTest {
                 new TransactionFilterRequest(null, null, null, null, null, null, null);
         Transaction existing = TestFixtures.transaction(user, account, category);
         Page<Transaction> page = new PageImpl<>(List.of(existing));
+        given(accountAccessService.listAccessible(user)).willReturn(List.of(
+                new AccountAccessService.AccountAccess(account, AccountRole.OWNER)));
         given(transactionRepository.findAll(any(Specification.class), any(Pageable.class)))
                 .willReturn(page);
-        given(transactionMapper.toResponse(existing)).willReturn(response(99L));
+        given(transactionMapper.toResponse(existing, AccountRole.OWNER)).willReturn(response(99L));
 
         var result = service.listWithFilters(filter);
 
@@ -349,6 +371,7 @@ class TransactionServiceTest {
     void listWithFilters_withPageAndSize_usesGivenValues() {
         TransactionFilterRequest filter =
                 new TransactionFilterRequest(null, null, TransactionType.EXPENSE, 20L, 10L, 2, 5);
+        given(accountAccessService.listAccessible(user)).willReturn(List.of());
         given(transactionRepository.findAll(any(Specification.class), any(Pageable.class)))
                 .willReturn(new PageImpl<>(List.of()));
 
@@ -368,10 +391,10 @@ class TransactionServiceTest {
         // R$ 100 em 3 não divide exato: 33,34 + 33,33 + 33,33.
         InstallmentRequest request = new InstallmentRequest(10L, 20L, TransactionType.EXPENSE,
                 new BigDecimal("100.00"), 3, "Notebook", LocalDate.of(2026, 3, 10));
-        given(accountRepository.findByIdAndUserId(10L, 1L)).willReturn(Optional.of(account));
+        givenOwnerAccess(account);
         given(categoryRepository.findAvailableByIdForUser(20L, 1L)).willReturn(Optional.of(category));
         given(transactionRepository.saveAll(any())).willAnswer(inv -> inv.getArgument(0));
-        given(transactionMapper.toResponse(any(Transaction.class))).willReturn(response(99L));
+        given(transactionMapper.toResponse(any(Transaction.class), eq(AccountRole.OWNER))).willReturn(response(99L));
 
         List<TransactionResponse> result = service.createInstallments(request);
 
@@ -404,10 +427,10 @@ class TransactionServiceTest {
     void createInstallments_firstDateOnMonthEnd_adjustsWithoutDrift() {
         InstallmentRequest request = new InstallmentRequest(10L, 20L, TransactionType.EXPENSE,
                 new BigDecimal("300.00"), 3, null, LocalDate.of(2026, 1, 31));
-        given(accountRepository.findByIdAndUserId(10L, 1L)).willReturn(Optional.of(account));
+        givenOwnerAccess(account);
         given(categoryRepository.findAvailableByIdForUser(20L, 1L)).willReturn(Optional.of(category));
         given(transactionRepository.saveAll(any())).willAnswer(inv -> inv.getArgument(0));
-        given(transactionMapper.toResponse(any(Transaction.class))).willReturn(response(99L));
+        given(transactionMapper.toResponse(any(Transaction.class), eq(AccountRole.OWNER))).willReturn(response(99L));
 
         service.createInstallments(request);
 
@@ -428,7 +451,7 @@ class TransactionServiceTest {
     @DisplayName("rejeita parcelamento com tipo divergente do tipo da categoria")
     void createInstallments_typeDifferentFromCategory_throwsBusinessException() {
         category.setType(TransactionType.INCOME);
-        given(accountRepository.findByIdAndUserId(10L, 1L)).willReturn(Optional.of(account));
+        givenOwnerAccess(account);
         given(categoryRepository.findAvailableByIdForUser(20L, 1L)).willReturn(Optional.of(category));
 
         assertThatThrownBy(() -> service.createInstallments(TestFixtures.installmentRequest(10L, 20L)))
@@ -440,7 +463,8 @@ class TransactionServiceTest {
     @Test
     @DisplayName("rejeita parcelamento em conta de outro usuário")
     void createInstallments_accountFromAnotherUser_throwsResourceNotFound() {
-        given(accountRepository.findByIdAndUserId(10L, 1L)).willReturn(Optional.empty());
+        given(accountAccessService.requireAccess(10L, user, AccountRole.EDITOR))
+                .willThrow(new ResourceNotFoundException("Conta", 10L));
 
         assertThatThrownBy(() -> service.createInstallments(TestFixtures.installmentRequest(10L, 20L)))
                 .isInstanceOf(ResourceNotFoundException.class)
@@ -456,8 +480,9 @@ class TransactionServiceTest {
                 TestFixtures.transaction(user, account, category),
                 TestFixtures.transaction(user, account, category));
         given(transactionRepository
-                .findByInstallmentGroupIdAndCreatedByIdOrderByInstallmentNumberAsc(groupId, 1L))
+                .findByInstallmentGroupIdOrderByInstallmentNumberAsc(groupId))
                 .willReturn(group);
+        givenOwnerAccess(account);
 
         service.deleteInstallmentGroup(groupId);
 
@@ -471,7 +496,7 @@ class TransactionServiceTest {
         // A busca já filtra pelo dono: grupo alheio volta vazio, igual
         // a grupo que nunca existiu.
         given(transactionRepository
-                .findByInstallmentGroupIdAndCreatedByIdOrderByInstallmentNumberAsc(groupId, 1L))
+                .findByInstallmentGroupIdOrderByInstallmentNumberAsc(groupId))
                 .willReturn(List.of());
 
         assertThatThrownBy(() -> service.deleteInstallmentGroup(groupId))
@@ -480,9 +505,252 @@ class TransactionServiceTest {
         verify(transactionRepository, never()).deleteAll(any());
     }
 
+
+    // ---------- conta compartilhada: matriz dono/editor/leitor/terceiro ----------
+    //
+    // Cenário: a conta 10 é da dona (usuária 2) e está compartilhada
+    // com o usuário autenticado (1) no papel de cada teste. A
+    // categoria 20 é da dona — é ela que vale no livro-caixa da conta.
+
+    private User owner() {
+        User owner = TestFixtures.user(2L);
+        owner.setName("Dona da Conta");
+        return owner;
+    }
+
+    private Account sharedAccount(User owner) {
+        return TestFixtures.account(10L, owner);
+    }
+
+    @Test
+    @DisplayName("editor lança na conta compartilhada com categoria da dona, autoria dele")
+    void create_editorOnSharedAccount_savesWithEditorAsAuthor() {
+        User owner = owner();
+        Account shared = sharedAccount(owner);
+        Category ownerCategory = TestFixtures.category(20L, owner);
+        Transaction saved = TestFixtures.transaction(user, shared, ownerCategory);
+        saved.setId(99L);
+        givenAccess(shared, AccountRole.EDITOR, AccountRole.EDITOR);
+        // A busca da categoria é pelo dono da conta (2), não por quem lança (1).
+        given(categoryRepository.findAvailableByIdForUser(20L, 2L))
+                .willReturn(Optional.of(ownerCategory));
+        given(transactionRepository.save(any(Transaction.class))).willReturn(saved);
+        given(transactionMapper.toResponse(saved, AccountRole.EDITOR)).willReturn(response(99L));
+
+        service.create(TestFixtures.expenseRequest(10L, 20L));
+
+        ArgumentCaptor<Transaction> captor = ArgumentCaptor.forClass(Transaction.class);
+        verify(transactionRepository).save(captor.capture());
+        assertThat(captor.getValue().getCreatedBy()).isEqualTo(user);
+        assertThat(captor.getValue().getAccount()).isEqualTo(shared);
+        assertThat(captor.getValue().getCategory()).isEqualTo(ownerCategory);
+    }
+
+    @Test
+    @DisplayName("editor não lança com categoria própria na conta compartilhada")
+    void create_editorWithOwnCategoryOnSharedAccount_throwsResourceNotFound() {
+        User owner = owner();
+        Account shared = sharedAccount(owner);
+        givenAccess(shared, AccountRole.EDITOR, AccountRole.EDITOR);
+        // Categoria 30 é do editor: no livro-caixa da conta ela não
+        // existe, e a resposta é o mesmo 404 de categoria inexistente.
+        given(categoryRepository.findAvailableByIdForUser(30L, 2L)).willReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.create(TestFixtures.expenseRequest(10L, 30L)))
+                .isInstanceOf(ResourceNotFoundException.class)
+                .hasMessage("Categoria com id 30 não encontrado.");
+        verify(transactionRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("leitor não cria transação na conta compartilhada (403)")
+    void create_viewerOnSharedAccount_throwsForbidden() {
+        given(accountAccessService.requireAccess(10L, user, AccountRole.EDITOR))
+                .willThrow(new ForbiddenException("Você não tem permissão para realizar esta ação nesta conta."));
+
+        assertThatThrownBy(() -> service.create(TestFixtures.expenseRequest(10L, 20L)))
+                .isInstanceOf(ForbiddenException.class);
+        verify(transactionRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("leitor lê a transação da conta compartilhada, com papel de leitor")
+    void findById_viewerOnSharedAccount_returnsResponse() {
+        User owner = owner();
+        Account shared = sharedAccount(owner);
+        Transaction existing = TestFixtures.transaction(owner, shared, TestFixtures.category(20L, owner));
+        existing.setId(99L);
+        given(transactionRepository.findByIdWithDetails(99L)).willReturn(Optional.of(existing));
+        givenAccess(shared, AccountRole.VIEWER, AccountRole.VIEWER);
+        given(transactionMapper.toResponse(existing, AccountRole.VIEWER)).willReturn(response(99L));
+
+        assertThat(service.findById(99L)).isEqualTo(response(99L));
+    }
+
+    @Test
+    @DisplayName("terceiro recebe 404 da transação, sem vazar a conta por trás")
+    void findById_outsider_throwsTransactionNotFound() {
+        User owner = owner();
+        Account shared = sharedAccount(owner);
+        Transaction existing = TestFixtures.transaction(owner, shared, TestFixtures.category(20L, owner));
+        existing.setId(99L);
+        given(transactionRepository.findByIdWithDetails(99L)).willReturn(Optional.of(existing));
+        given(accountAccessService.requireAccess(10L, user, AccountRole.VIEWER))
+                .willThrow(new ResourceNotFoundException("Conta", 10L));
+
+        assertThatThrownBy(() -> service.findById(99L))
+                .isInstanceOf(ResourceNotFoundException.class)
+                .hasMessage("Transação com id 99 não encontrado.");
+    }
+
+    @Test
+    @DisplayName("editor edita lançamento da dona na conta compartilhada")
+    void update_editorOnSharedAccount_updatesOwnerTransaction() {
+        User owner = owner();
+        Account shared = sharedAccount(owner);
+        Category ownerCategory = TestFixtures.category(20L, owner);
+        Transaction existing = TestFixtures.transaction(owner, shared, ownerCategory);
+        existing.setId(99L);
+        given(transactionRepository.findByIdWithDetails(99L)).willReturn(Optional.of(existing));
+        givenAccess(shared, AccountRole.EDITOR, AccountRole.EDITOR);
+        given(categoryRepository.findAvailableByIdForUser(20L, 2L))
+                .willReturn(Optional.of(ownerCategory));
+        given(transactionRepository.save(existing)).willReturn(existing);
+        given(transactionMapper.toResponse(existing, AccountRole.EDITOR)).willReturn(response(99L));
+
+        service.update(99L, TestFixtures.expenseRequest(10L, 20L));
+
+        // A autoria continua sendo de quem lançou originalmente.
+        assertThat(existing.getCreatedBy()).isEqualTo(owner);
+        verify(transactionRepository).save(existing);
+    }
+
+    @Test
+    @DisplayName("leitor não edita nem exclui lançamento da conta compartilhada (403)")
+    void updateAndDelete_viewerOnSharedAccount_throwsForbidden() {
+        User owner = owner();
+        Account shared = sharedAccount(owner);
+        Transaction existing = TestFixtures.transaction(owner, shared, TestFixtures.category(20L, owner));
+        existing.setId(99L);
+        given(transactionRepository.findByIdWithDetails(99L)).willReturn(Optional.of(existing));
+        given(accountAccessService.requireAccess(10L, user, AccountRole.EDITOR))
+                .willThrow(new ForbiddenException("Você não tem permissão para realizar esta ação nesta conta."));
+
+        assertThatThrownBy(() -> service.update(99L, TestFixtures.expenseRequest(10L, 20L)))
+                .isInstanceOf(ForbiddenException.class);
+        assertThatThrownBy(() -> service.delete(99L))
+                .isInstanceOf(ForbiddenException.class);
+        verify(transactionRepository, never()).save(any());
+        verify(transactionRepository, never()).delete(any(Transaction.class));
+    }
+
+    @Test
+    @DisplayName("mover lançamento para conta onde é só leitor é recusado (403)")
+    void update_moveToViewerAccount_throwsForbidden() {
+        // Origem: conta própria do usuário. Destino: conta 11 da dona,
+        // onde ele é apenas leitor — mover para lá esconderia o
+        // lançamento de quem deveria ver.
+        Transaction existing = TestFixtures.transaction(user, account, category);
+        existing.setId(99L);
+        given(transactionRepository.findByIdWithDetails(99L)).willReturn(Optional.of(existing));
+        givenOwnerAccess(account);
+        given(accountAccessService.requireAccess(11L, user, AccountRole.EDITOR))
+                .willThrow(new ForbiddenException("Você não tem permissão para realizar esta ação nesta conta."));
+
+        assertThatThrownBy(() -> service.update(99L, TestFixtures.expenseRequest(11L, 20L)))
+                .isInstanceOf(ForbiddenException.class);
+        assertThat(existing.getAccount()).isEqualTo(account);
+        verify(transactionRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("mover lançamento para conta de terceiro responde 404")
+    void update_moveToOutsiderAccount_throwsResourceNotFound() {
+        Transaction existing = TestFixtures.transaction(user, account, category);
+        existing.setId(99L);
+        given(transactionRepository.findByIdWithDetails(99L)).willReturn(Optional.of(existing));
+        givenOwnerAccess(account);
+        given(accountAccessService.requireAccess(11L, user, AccountRole.EDITOR))
+                .willThrow(new ResourceNotFoundException("Conta", 11L));
+
+        assertThatThrownBy(() -> service.update(99L, TestFixtures.expenseRequest(11L, 20L)))
+                .isInstanceOf(ResourceNotFoundException.class)
+                .hasMessage("Conta com id 11 não encontrado.");
+        verify(transactionRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("editor exclui o parcelamento da conta compartilhada")
+    void deleteInstallmentGroup_editorOnSharedAccount_deletesAll() {
+        User owner = owner();
+        Account shared = sharedAccount(owner);
+        String groupId = UUID.randomUUID().toString();
+        List<Transaction> group = List.of(
+                TestFixtures.transaction(owner, shared, TestFixtures.category(20L, owner)),
+                TestFixtures.transaction(user, shared, TestFixtures.category(20L, owner)));
+        given(transactionRepository
+                .findByInstallmentGroupIdOrderByInstallmentNumberAsc(groupId))
+                .willReturn(group);
+        givenAccess(shared, AccountRole.EDITOR, AccountRole.EDITOR);
+
+        service.deleteInstallmentGroup(groupId);
+
+        verify(transactionRepository).deleteAll(group);
+    }
+
+    @Test
+    @DisplayName("leitor não exclui parcelamento (403) e terceiro recebe 404")
+    void deleteInstallmentGroup_viewerForbidden_outsiderNotFound() {
+        User owner = owner();
+        Account shared = sharedAccount(owner);
+        String groupId = UUID.randomUUID().toString();
+        List<Transaction> group = List.of(
+                TestFixtures.transaction(owner, shared, TestFixtures.category(20L, owner)));
+        given(transactionRepository
+                .findByInstallmentGroupIdOrderByInstallmentNumberAsc(groupId))
+                .willReturn(group);
+        given(accountAccessService.requireAccess(10L, user, AccountRole.EDITOR))
+                .willThrow(new ForbiddenException("Você não tem permissão para realizar esta ação nesta conta."))
+                .willThrow(new ResourceNotFoundException("Conta", 10L));
+
+        assertThatThrownBy(() -> service.deleteInstallmentGroup(groupId))
+                .isInstanceOf(ForbiddenException.class);
+        assertThatThrownBy(() -> service.deleteInstallmentGroup(groupId))
+                .isInstanceOf(ResourceNotFoundException.class)
+                .hasMessage("Parcelamento com id " + groupId + " não encontrado.");
+        verify(transactionRepository, never()).deleteAll(any());
+    }
+
+    @Test
+    @DisplayName("parcelamento na conta compartilhada exige editor e usa categoria da dona")
+    void createInstallments_editorOnSharedAccount_savesInstallments() {
+        User owner = owner();
+        Account shared = sharedAccount(owner);
+        Category ownerCategory = TestFixtures.category(20L, owner);
+        givenAccess(shared, AccountRole.EDITOR, AccountRole.EDITOR);
+        given(categoryRepository.findAvailableByIdForUser(20L, 2L))
+                .willReturn(Optional.of(ownerCategory));
+        given(transactionRepository.saveAll(any())).willAnswer(inv -> inv.getArgument(0));
+        given(transactionMapper.toResponse(any(Transaction.class), eq(AccountRole.EDITOR)))
+                .willReturn(response(99L));
+
+        List<TransactionResponse> result =
+                service.createInstallments(TestFixtures.installmentRequest(10L, 20L));
+
+        assertThat(result).hasSize(3);
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<Transaction>> captor = ArgumentCaptor.forClass(List.class);
+        verify(transactionRepository).saveAll(captor.capture());
+        assertThat(captor.getValue()).allSatisfy(installment -> {
+            assertThat(installment.getCreatedBy()).isEqualTo(user);
+            assertThat(installment.getAccount()).isEqualTo(shared);
+            assertThat(installment.getCategory()).isEqualTo(ownerCategory);
+        });
+    }
+
     /** Resposta mínima só para conferir que o service devolve o que o mapper produz. */
     private TransactionResponse response(Long id) {
         return new TransactionResponse(id, TransactionType.EXPENSE, new BigDecimal("150.00"),
-                "Mercado", TestFixtures.DEFAULT_DATE, null, null, null, null, null, null);
+                "Mercado", TestFixtures.DEFAULT_DATE, null, null, null, null, null, null, "Usuária de Teste", AccountRole.OWNER);
     }
 }
