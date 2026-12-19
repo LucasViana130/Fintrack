@@ -154,10 +154,13 @@ class AccountAccessRepositoryIT extends AbstractRepositoryIT {
         persistShare(account, guest, ShareRole.VIEWER);
         entityManager.flush();
 
-        persistShare(account, guest, ShareRole.EDITOR);
-
-        assertThatThrownBy(() -> entityManager.flush())
-                .isInstanceOf(PersistenceException.class);
+        // O id é IDENTITY, então o persist já executa o INSERT na hora
+        // para o banco gerar o id — a violação acontece no persist, não
+        // num flush posterior. Por isso os dois ficam dentro da asserção.
+        assertThatThrownBy(() -> {
+            persistShare(account, guest, ShareRole.EDITOR);
+            entityManager.flush();
+        }).isInstanceOf(PersistenceException.class);
     }
 
     @Test
@@ -195,10 +198,13 @@ class AccountAccessRepositoryIT extends AbstractRepositoryIT {
         AccountShareInvite duplicate = TestFixtures.accountShareInvite(
                 account, owner, "convidada@teste.example.com", ShareRole.EDITOR);
         duplicate.setTokenHash("b".repeat(64));
-        entityManager.persist(duplicate);
 
-        assertThatThrownBy(() -> entityManager.flush())
-                .isInstanceOf(PersistenceException.class);
+        // Mesmo motivo do teste acima: id IDENTITY faz o persist
+        // inserir na hora, então é ele que o índice parcial recusa.
+        assertThatThrownBy(() -> {
+            entityManager.persist(duplicate);
+            entityManager.flush();
+        }).isInstanceOf(PersistenceException.class);
     }
 
     @Test
