@@ -600,6 +600,14 @@
           "accountName": {
             "type": "string"
           },
+          "accountRole": {
+            "enum": [
+              "VIEWER",
+              "EDITOR",
+              "OWNER"
+            ],
+            "type": "string"
+          },
           "active": {
             "type": "boolean"
           },
@@ -611,6 +619,9 @@
             "type": "integer"
           },
           "categoryName": {
+            "type": "string"
+          },
+          "createdByName": {
             "type": "string"
           },
           "dayOfMonth": {
@@ -975,6 +986,9 @@
           "amount": {
             "type": "number"
           },
+          "createdByName": {
+            "type": "string"
+          },
           "date": {
             "format": "date",
             "type": "string"
@@ -989,6 +1003,14 @@
           "fromAccountName": {
             "type": "string"
           },
+          "fromAccountRole": {
+            "enum": [
+              "VIEWER",
+              "EDITOR",
+              "OWNER"
+            ],
+            "type": "string"
+          },
           "id": {
             "format": "int64",
             "type": "integer"
@@ -998,6 +1020,14 @@
             "type": "integer"
           },
           "toAccountName": {
+            "type": "string"
+          },
+          "toAccountRole": {
+            "enum": [
+              "VIEWER",
+              "EDITOR",
+              "OWNER"
+            ],
             "type": "string"
           }
         },
@@ -4965,7 +4995,7 @@
             "Bearer Authentication": []
           }
         ],
-        "summary": "Listar transferências do usuário",
+        "summary": "Listar transferências visíveis para o usuário",
         "tags": [
           "Transferências"
         ]
@@ -5567,7 +5597,7 @@
       "name": "Categorias"
     },
     {
-      "description": "Movimentações entre contas do mesmo usuário",
+      "description": "Movimentações entre contas onde a pessoa é dona ou editora; visíveis para quem tem acesso a qualquer um dos lados",
       "name": "Transferências"
     },
     {

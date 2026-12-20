@@ -14,7 +14,9 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Quem pode fazer o quê numa conta — num lugar só.
@@ -87,6 +89,21 @@ public class AccountAccessService {
     }
 
     /**
+     * Papel efetivo da pessoa numa conta já carregada, ou {@code null}
+     * se ela não tem acesso a ela — sem lançar exceção.
+     *
+     * <p>É a pergunta de quem já tem o lançamento em mãos e precisa
+     * decidir entre 404 e 403, ou mascarar um lado da transferência:
+     * {@link #requireAccess} responderia 404 da conta, mas quem já
+     * enxerga a transferência por um dos lados sabe que ela existe, e
+     * para essa pessoa a resposta honesta é 403.
+     */
+    @Transactional(readOnly = true)
+    public AccountRole roleIn(Account account, User user) {
+        return effectiveRole(account, user);
+    }
+
+    /**
      * Papel efetivo da pessoa na conta, ou {@code null} se ela não tem
      * acesso nenhum.
      *
@@ -122,6 +139,21 @@ public class AccountAccessService {
                 .forEach(share -> accessible.add(new AccountAccess(
                         share.getAccount(), AccountRole.fromShareRole(share.getRole()))));
         return accessible;
+    }
+
+    /**
+     * Papel da pessoa em cada conta ativa que ela enxerga, por id da
+     * conta. As listagens usam este mapa para montar o papel de cada
+     * linha sem uma consulta de acesso por lançamento. Conta própria
+     * inativa não entra (só ativas), mas os lançamentos dela continuam
+     * visíveis para o dono — quem monta a linha resolve o dono direto.
+     */
+    @Transactional(readOnly = true)
+    public Map<Long, AccountRole> rolesByAccountId(User user) {
+        return listAccessible(user).stream()
+                .collect(Collectors.toMap(
+                        access -> access.account().getId(),
+                        AccountAccess::role));
     }
 
     /**

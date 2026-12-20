@@ -5,11 +5,12 @@ import com.projeto.fintrack.domain.entity.Category;
 import com.projeto.fintrack.domain.entity.RecurringTransaction;
 import com.projeto.fintrack.domain.entity.Transaction;
 import com.projeto.fintrack.domain.entity.User;
+import com.projeto.fintrack.domain.enums.AccountRole;
 import com.projeto.fintrack.domain.exception.BusinessException;
+import com.projeto.fintrack.domain.exception.ForbiddenException;
 import com.projeto.fintrack.domain.exception.ResourceNotFoundException;
 import com.projeto.fintrack.dto.request.RecurringTransactionRequest;
 import com.projeto.fintrack.dto.response.RecurringTransactionResponse;
-import com.projeto.fintrack.repository.AccountRepository;
 import com.projeto.fintrack.repository.CategoryRepository;
 import com.projeto.fintrack.repository.RecurringTransactionRepository;
 import com.projeto.fintrack.repository.TransactionRepository;
@@ -22,7 +23,9 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -42,6 +45,17 @@ import java.util.Set;
  * gerados e pulamos esses. Rodar a geração duas vezes seguidas não
  * duplica nada, e a UNIQUE(recurring_id, reference_month) no banco é
  * a rede de segurança final.
+ *
+ * <p><b>Compartilhamento:</b> visibilidade e escrita são pela conta
+ * da regra, não pelo autor dela — leitor vê as regras, editor cria,
+ * edita, pausa e exclui (inclusive regra do dono), terceiro recebe
+ * 404. A geração preguiçosa segue o mesmo princípio: é por
+ * <b>acesso à conta</b>, não por autor da regra, então a visita do
+ * editor ou do leitor materializa as ocorrências vencidas da conta
+ * conjunta. Gerar ocorrência é manter o extrato em dia, não é
+ * escrita de quem visita: a ocorrência nasce com autor = autor da
+ * regra. A categoria segue o livro-caixa da conta (padrão ou do dono
+ * da conta), como na transação comum.
  */
 @Service
 @RequiredArgsConstructor
@@ -49,7 +63,7 @@ public class RecurringTransactionService {
 
     private final RecurringTransactionRepository recurringRepository;
     private final TransactionRepository transactionRepository;
-    private final AccountRepository accountRepository;
+    private final AccountAccessService accountAccessService;
     private final CategoryRepository categoryRepository;
     private final UserService userService;
     private final Clock clock;
@@ -58,8 +72,10 @@ public class RecurringTransactionService {
     @Transactional
     public RecurringTransactionResponse create(RecurringTransactionRequest request) {
         User user = userService.getAuthenticatedUser();
-        Account account = getAccountOfUser(request.accountId(), user.getId());
-        Category category = getCategoryForUser(request.categoryId(), user.getId());
+        AccountAccessService.AccountAccess access =
+                requireWritableAccount(request.accountId(), user);
+        Account account = access.account();
+        Category category = getCategoryOfAccountBook(request.categoryId(), account);
         validateCategoryType(request, category);
 
         RecurringTransaction recurring = RecurringTransaction.builder()
@@ -80,19 +96,22 @@ public class RecurringTransactionService {
 
         // Já gera o que estiver vencido desde o mês inicial, para o
         // lançamento aparecer na hora em vez de só na próxima listagem.
-        budgetAlertService.checkAfterExpenseChange(
-                user, BudgetAlertService.affectedBy(generateDueFor(saved)));
+        checkBudgetAlerts(account.getUser(), generateDueFor(saved));
 
-        return toResponse(saved);
+        return toResponse(saved, access.role());
     }
 
     @Transactional
     public List<RecurringTransactionResponse> listAll() {
         User user = userService.getAuthenticatedUser();
         generateDue(user);
-        return recurringRepository.findByCreatedByIdOrderByDayOfMonthAscIdAsc(user.getId())
+        // Papel da pessoa em cada conta visível, para cada regra saber
+        // se a tela oferece editar/pausar/excluir sem cruzar listas.
+        Map<Long, AccountRole> roles = accountAccessService.rolesByAccountId(user);
+        return recurringRepository.findVisibleToUser(user.getId())
                 .stream()
-                .map(this::toResponse)
+                .map(recurring -> toResponse(recurring,
+                        roleIn(recurring.getAccount(), user, roles)))
                 .toList();
     }
 
@@ -101,13 +120,21 @@ public class RecurringTransactionService {
      * geradas são histórico e não são reescritas. Se a edição
      * reativar uma regra pausada (ou mudar o dia), a geração roda em
      * seguida para colocar em dia o que venceu.
+     *
+     * <p>Repontar a regra para outra conta exige editor na conta de
+     * hoje e na de destino, igual a mover um lançamento: sem isso, o
+     * editor tiraria a regra da conta conjunta (ou plantaria uma nela
+     * vindo da conta privada dele) sem o dono perceber.
      */
     @Transactional
     public RecurringTransactionResponse update(Long id, RecurringTransactionRequest request) {
         User user = userService.getAuthenticatedUser();
-        RecurringTransaction recurring = getOwned(id, user.getId());
-        Account account = getAccountOfUser(request.accountId(), user.getId());
-        Category category = getCategoryForUser(request.categoryId(), user.getId());
+        RecurringTransaction recurring = getRecurring(id);
+        requireRoleIn(recurring, user, AccountRole.EDITOR);
+        AccountAccessService.AccountAccess access =
+                requireWritableAccount(request.accountId(), user);
+        Account account = access.account();
+        Category category = getCategoryOfAccountBook(request.categoryId(), account);
         validateCategoryType(request, category);
 
         recurring.setAccount(account);
@@ -124,9 +151,8 @@ public class RecurringTransactionService {
         }
 
         RecurringTransaction saved = recurringRepository.save(recurring);
-        budgetAlertService.checkAfterExpenseChange(
-                user, BudgetAlertService.affectedBy(generateDueFor(saved)));
-        return toResponse(saved);
+        checkBudgetAlerts(account.getUser(), generateDueFor(saved));
+        return toResponse(saved, access.role());
     }
 
     /**
@@ -136,25 +162,67 @@ public class RecurringTransactionService {
     @Transactional
     public void delete(Long id) {
         User user = userService.getAuthenticatedUser();
-        recurringRepository.delete(getOwned(id, user.getId()));
+        RecurringTransaction recurring = getRecurring(id);
+        requireRoleIn(recurring, user, AccountRole.EDITOR);
+        recurringRepository.delete(recurring);
     }
 
     /**
-     * Gera as ocorrências vencidas de todas as regras ativas do
-     * usuário. Chamado no início das listagens de transações e de
-     * recorrentes — é o coração da geração preguiçosa.
+     * Gera as ocorrências vencidas das regras ativas das contas que a
+     * pessoa enxerga — próprias ou compartilhadas com ela, de
+     * qualquer autor. Chamado no início das listagens de transações
+     * e de recorrentes e da exportação: é o coração da geração
+     * preguiçosa.
+     *
+     * <p>Quem visita pode ser só leitor da conta: mesmo assim a
+     * geração roda, porque ela não é uma escrita do leitor, é o
+     * extrato se colocando em dia. A ocorrência nasce com autor =
+     * autor da regra, não com quem disparou a visita.
      */
     @Transactional
     public void generateDue(User user) {
-        // Gera tudo primeiro e checa alertas uma vez só no fim: o
-        // catch-up de vários meses/regras não pode virar enxurrada.
-        List<Transaction> generated = new ArrayList<>();
+        // Gera tudo primeiro e checa alertas uma vez só por dono de
+        // conta no fim: o catch-up de vários meses/regras não pode
+        // virar enxurrada, e o alerta de orçamento é do dono da conta
+        // onde a despesa caiu — não de quem visitou a tela, que pode
+        // ser um convidado sem orçamento nenhum naquela categoria.
+        Map<Long, User> ownersById = new LinkedHashMap<>();
+        Map<Long, List<Transaction>> generatedByOwnerId = new LinkedHashMap<>();
         for (RecurringTransaction recurring
-                : recurringRepository.findByCreatedByIdAndActiveTrue(user.getId())) {
-            generated.addAll(generateDueFor(recurring));
+                : recurringRepository.findActiveVisibleToUser(user.getId())) {
+            List<Transaction> generated = generateDueFor(recurring);
+            if (!generated.isEmpty()) {
+                User owner = recurring.getAccount().getUser();
+                ownersById.putIfAbsent(owner.getId(), owner);
+                generatedByOwnerId
+                        .computeIfAbsent(owner.getId(), id -> new ArrayList<>())
+                        .addAll(generated);
+            }
         }
+        generatedByOwnerId.forEach((ownerId, generated) ->
+                checkBudgetAlerts(ownersById.get(ownerId), generated));
+    }
+
+    /**
+     * Desativa as regras ativas que um convidado criou numa conta.
+     *
+     * <p>É a regra de limpeza da revogação (a revogação em si chega
+     * na fatia dos convites): quando o acesso do convidado cai, as
+     * regras dele naquela conta precisam parar de gerar lançamento no
+     * extrato do dono para sempre. As transações já geradas ficam,
+     * com a autoria preservada — são histórico, não do convidado.
+     * Regras do dono e de outros convidados não são tocadas.
+     *
+     * @return quantas regras foram desativadas
+     */
+    @Transactional
+    public int deactivateRulesCreatedByGuest(Long accountId, Long guestUserId) {
+        return recurringRepository.deactivateByAccountIdAndCreatedById(accountId, guestUserId);
+    }
+
+    private void checkBudgetAlerts(User accountOwner, List<Transaction> generated) {
         budgetAlertService.checkAfterExpenseChange(
-                user, BudgetAlertService.affectedBy(generated));
+                accountOwner, BudgetAlertService.affectedBy(generated));
     }
 
     /**
@@ -225,7 +293,8 @@ public class RecurringTransactionService {
         return occurrenceDate(month.plusMonths(1), recurring.getDayOfMonth());
     }
 
-    private RecurringTransactionResponse toResponse(RecurringTransaction recurring) {
+    private RecurringTransactionResponse toResponse(
+            RecurringTransaction recurring, AccountRole accountRole) {
         return new RecurringTransactionResponse(
                 recurring.getId(),
                 recurring.getAccount().getId(),
@@ -238,26 +307,70 @@ public class RecurringTransactionService {
                 recurring.getDayOfMonth(),
                 recurring.getActive(),
                 recurring.getStartMonth(),
-                nextOccurrence(recurring)
+                nextOccurrence(recurring),
+                recurring.getCreatedBy().getName(),
+                accountRole
         );
     }
 
-    private RecurringTransaction getOwned(Long id, Long userId) {
-        return recurringRepository.findByIdAndCreatedById(id, userId)
+    private RecurringTransaction getRecurring(Long id) {
+        return recurringRepository.findByIdWithDetails(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Transação recorrente", id));
     }
 
-    private Account getAccountOfUser(Long accountId, Long userId) {
-        Account account = accountRepository.findByIdAndUserId(accountId, userId)
-                .orElseThrow(() -> new ResourceNotFoundException("Conta", accountId));
-        if (!account.getActive()) {
-            throw new BusinessException("A conta selecionada está inativa.");
+    /**
+     * Papel da pessoa na conta da regra, exigindo o mínimo. Sem
+     * acesso nenhum, o 404 é o da regra — responder "conta não
+     * encontrada" revelaria que há uma conta por trás. Com acesso
+     * insuficiente (leitor tentando escrever), 403.
+     */
+    private AccountRole requireRoleIn(
+            RecurringTransaction recurring, User user, AccountRole minRole) {
+        AccountRole role = accountAccessService.roleIn(recurring.getAccount(), user);
+        if (role == null) {
+            throw new ResourceNotFoundException("Transação recorrente", recurring.getId());
         }
-        return account;
+        if (!role.atLeast(minRole)) {
+            throw new ForbiddenException(
+                    "Você não tem permissão para realizar esta ação nesta conta.");
+        }
+        return role;
     }
 
-    private Category getCategoryForUser(Long categoryId, Long userId) {
-        return categoryRepository.findAvailableByIdForUser(categoryId, userId)
+    // Papel na conta para a listagem: mapa das contas acessíveis
+    // ativas, com dono resolvido direto (cobre a conta própria
+    // inativa, que não está no mapa).
+    private AccountRole roleIn(Account account, User user, Map<Long, AccountRole> roles) {
+        if (account.getUser().getId().equals(user.getId())) {
+            return AccountRole.OWNER;
+        }
+        return roles.get(account.getId());
+    }
+
+    /**
+     * Conta onde a pessoa pode criar/editar regra: dono ou editor, e
+     * ativa. Terceiro recebe 404, leitor 403, e o erro de conta
+     * inativa só alcança o dono (para convidado, conta desativada
+     * nem aparece).
+     */
+    private AccountAccessService.AccountAccess requireWritableAccount(Long accountId, User user) {
+        AccountAccessService.AccountAccess access =
+                accountAccessService.requireAccess(accountId, user, AccountRole.EDITOR);
+        if (!Boolean.TRUE.equals(access.account().getActive())) {
+            throw new BusinessException("A conta selecionada está inativa.");
+        }
+        return access;
+    }
+
+    /**
+     * Categoria do livro-caixa da conta: padrão do sistema ou do dono
+     * da conta. Categoria própria do editor não entra numa conta
+     * compartilhada — ela responderia 404 aqui, igual a categoria
+     * inexistente, porque a busca é pelo dono da conta, não por quem
+     * está criando a regra.
+     */
+    private Category getCategoryOfAccountBook(Long categoryId, Account account) {
+        return categoryRepository.findAvailableByIdForUser(categoryId, account.getUser().getId())
                 .orElseThrow(() -> new ResourceNotFoundException("Categoria", categoryId));
     }
 

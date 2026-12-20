@@ -284,4 +284,44 @@ class AccountAccessServiceTest {
         assertThat(service.sharedAccountIds(List.of())).isEmpty();
         verify(accountShareRepository, never()).findSharedAccountIds(List.of());
     }
+
+    // ---------- roleIn / rolesByAccountId (fatia 4) ----------
+
+    @Test
+    @DisplayName("roleIn devolve o papel sem lançar: dono, convidado e terceiro (nulo)")
+    void roleIn_ownerGuestAndOutsider() {
+        shareExists(editor, ShareRole.EDITOR);
+        given(accountShareRepository.findByAccountIdAndUserId(10L, 4L))
+                .willReturn(Optional.empty());
+
+        assertThat(service.roleIn(account, owner)).isEqualTo(AccountRole.OWNER);
+        assertThat(service.roleIn(account, editor)).isEqualTo(AccountRole.EDITOR);
+        // Nulo é o sinal de "sem acesso" para quem decide entre 404,
+        // 403 e mascarar o lado da transferência.
+        assertThat(service.roleIn(account, outsider)).isNull();
+    }
+
+    @Test
+    @DisplayName("roleIn em conta desativada: convidado perde o papel, dono mantém")
+    void roleIn_inactiveAccount_guestLosesRoleOwnerKeeps() {
+        account.setActive(false);
+
+        assertThat(service.roleIn(account, editor)).isNull();
+        assertThat(service.roleIn(account, owner)).isEqualTo(AccountRole.OWNER);
+        verify(accountShareRepository, never()).findByAccountIdAndUserId(10L, 2L);
+    }
+
+    @Test
+    @DisplayName("rolesByAccountId monta o mapa papel por conta das listagens")
+    void rolesByAccountId_ownAndShared_returnsMap() {
+        Account own = TestFixtures.account(11L, editor);
+        AccountShare share = TestFixtures.accountShare(account, editor, ShareRole.VIEWER);
+        given(accountRepository.findByUserIdAndActiveTrue(2L)).willReturn(List.of(own));
+        given(accountShareRepository.findActiveSharedWithUser(2L)).willReturn(List.of(share));
+
+        assertThat(service.rolesByAccountId(editor))
+                .containsEntry(11L, AccountRole.OWNER)
+                .containsEntry(10L, AccountRole.VIEWER)
+                .hasSize(2);
+    }
 }

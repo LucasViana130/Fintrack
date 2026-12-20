@@ -16,7 +16,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/transfers")
 @RequiredArgsConstructor
-@Tag(name = "Transferências", description = "Movimentações entre contas do mesmo usuário")
+@Tag(name = "Transferências", description = "Movimentações entre contas onde a pessoa é dona ou editora; visíveis para quem tem acesso a qualquer um dos lados")
 @SecurityRequirement(name = "Bearer Authentication")
 public class TransferController {
 
@@ -30,7 +30,7 @@ public class TransferController {
     }
 
     @GetMapping
-    @Operation(summary = "Listar transferências do usuário")
+    @Operation(summary = "Listar transferências visíveis para o usuário")
     public List<TransferResponse> listAll() {
         return transferService.listAll();
     }

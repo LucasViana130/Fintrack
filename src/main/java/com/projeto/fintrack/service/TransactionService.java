@@ -29,7 +29,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.stream.Collectors;
 
 /**
  * Transações, com a autorização do compartilhamento.
@@ -113,10 +112,7 @@ public class TransactionService {
         // listas. Conta própria inativa não vem em listAccessible
         // (só ativas), mas as transações dela continuam visíveis
         // para o dono — daí o papel OWNER direto no mapa abaixo.
-        Map<Long, AccountRole> roles = accountAccessService.listAccessible(user).stream()
-                .collect(Collectors.toMap(
-                        access -> access.account().getId(),
-                        AccountAccessService.AccountAccess::role));
+        Map<Long, AccountRole> roles = accountAccessService.rolesByAccountId(user);
         return PageResponse.from(transactionRepository.findAll(
                 TransactionSpec.filter(
                         user.getId(),

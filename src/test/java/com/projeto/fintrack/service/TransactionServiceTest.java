@@ -34,6 +34,7 @@ import org.springframework.data.jpa.domain.Specification;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -338,8 +339,8 @@ class TransactionServiceTest {
                 new TransactionFilterRequest(null, null, null, null, null, null, null);
         Transaction existing = TestFixtures.transaction(user, account, category);
         Page<Transaction> page = new PageImpl<>(List.of(existing));
-        given(accountAccessService.listAccessible(user)).willReturn(List.of(
-                new AccountAccessService.AccountAccess(account, AccountRole.OWNER)));
+        given(accountAccessService.rolesByAccountId(user))
+                .willReturn(Map.of(account.getId(), AccountRole.OWNER));
         given(transactionRepository.findAll(any(Specification.class), any(Pageable.class)))
                 .willReturn(page);
         given(transactionMapper.toResponse(existing, AccountRole.OWNER)).willReturn(response(99L));
@@ -371,7 +372,7 @@ class TransactionServiceTest {
     void listWithFilters_withPageAndSize_usesGivenValues() {
         TransactionFilterRequest filter =
                 new TransactionFilterRequest(null, null, TransactionType.EXPENSE, 20L, 10L, 2, 5);
-        given(accountAccessService.listAccessible(user)).willReturn(List.of());
+        given(accountAccessService.rolesByAccountId(user)).willReturn(Map.of());
         given(transactionRepository.findAll(any(Specification.class), any(Pageable.class)))
                 .willReturn(new PageImpl<>(List.of()));
 
