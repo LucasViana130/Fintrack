@@ -5597,12 +5597,12 @@
       "name": "Categorias"
     },
     {
-      "description": "Movimentações entre contas onde a pessoa é dona ou editora; visíveis para quem tem acesso a qualquer um dos lados",
-      "name": "Transferências"
-    },
-    {
       "description": "Gerenciamento de contas financeiras",
       "name": "Contas"
+    },
+    {
+      "description": "Movimentações entre contas onde a pessoa é dona ou editora; visíveis para quem tem acesso a qualquer um dos lados",
+      "name": "Transferências"
     },
     {
       "description": "Endpoints de registro e login",
