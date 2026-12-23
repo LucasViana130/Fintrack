@@ -190,7 +190,19 @@ application:
       # dispara um e-mail e uso legítimo é raro.
       forgot-password-max-attempts: ${AUTH_RATE_LIMIT_FORGOT_PASSWORD_MAX:5}
       reset-password-max-attempts: ${AUTH_RATE_LIMIT_RESET_PASSWORD_MAX:10}
+      # Convite de compartilhamento: a prévia é pública e o aceite
+      # recebe o token do link (ver AuthRateLimitFilter).
+      share-invite-preview-max-attempts: ${AUTH_RATE_LIMIT_SHARE_INVITE_PREVIEW_MAX:20}
+      share-invite-accept-max-attempts: ${AUTH_RATE_LIMIT_SHARE_INVITE_ACCEPT_MAX:10}
       window-minutes: ${AUTH_RATE_LIMIT_WINDOW_MINUTES:5}
+    sharing:
+      # Convite de compartilhamento de conta: validade do link em
+      # dias, teto de pessoas por conta (ativas + convites
+      # pendentes) e teto de convites por dono por dia — convite
+      # dispara e-mail e consome a quota gratuita do Brevo.
+      invite-expiration-days: ${SHARE_INVITE_EXPIRATION_DAYS:7}
+      max-people-per-account: ${SHARE_MAX_PEOPLE_PER_ACCOUNT:10}
+      max-invites-per-day: ${SHARE_MAX_INVITES_PER_DAY:10}
     password-reset:
       # Validade do link de recuperação (60 minutos) e teto de
       # e-mails por conta a cada hora — este último existe para

@@ -52,13 +52,13 @@ class AuthRateLimitFilterTest {
     private final FilterChain chain = (req, res) -> chainCalls.incrementAndGet();
 
     // Limites pequenos para o teste: 3 logins, 2 cadastros, 2
-    // renovações de sessão, 2 pedidos de recuperação e 2 redefinições
-    // em 5 minutos.
+    // renovações de sessão, 2 pedidos de recuperação, 2 redefinições,
+    // 2 prévias de convite e 2 aceites de convite em 5 minutos.
     private AuthRateLimitFilter filter() {
         // Mesmo mapper que o Spring autoconfigura na aplicação (com o
         // módulo de datas, para o timestamp do ErrorResponse).
         ObjectMapper mapper = new ObjectMapper().registerModule(new JavaTimeModule());
-        return new AuthRateLimitFilter(clock, mapper, 3, 2, 2, 2, 2, 5);
+        return new AuthRateLimitFilter(clock, mapper, 3, 2, 2, 2, 2, 2, 2, 5);
     }
 
     private MockHttpServletResponse post(AuthRateLimitFilter filter, String path, String ip)
@@ -265,5 +265,52 @@ class AuthRateLimitFilterTest {
 
         assertThat(post(filter, "/api/auth/login", "203.0.113.10").getStatus())
                 .isEqualTo(429);
+    }
+
+    private MockHttpServletResponse get(AuthRateLimitFilter filter, String path, String ip)
+            throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", path);
+        request.setRemoteAddr(ip);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        filter.doFilter(request, response, chain);
+        return response;
+    }
+
+    @Test
+    @DisplayName("prévia do convite é limitada por IP, mesmo trocando o token")
+    void doFilter_shareInvitePreview_limitedAcrossTokens() throws Exception {
+        AuthRateLimitFilter filter = filter();
+
+        // Cada tentativa com um token diferente: o contador é do
+        // balde, não da URI, senão testar tokens em massa furaria o
+        // limite trocando o caminho.
+        assertThat(get(filter, "/api/share-invites/token-a", "203.0.113.10").getStatus())
+                .isEqualTo(200);
+        assertThat(get(filter, "/api/share-invites/token-b", "203.0.113.10").getStatus())
+                .isEqualTo(200);
+        assertThat(get(filter, "/api/share-invites/token-c", "203.0.113.10").getStatus())
+                .isEqualTo(429);
+    }
+
+    @Test
+    @DisplayName("aceite do convite pelo link é limitado; pendentes autenticados não")
+    void doFilter_shareInviteAccept_limited_pendingNotLimited() throws Exception {
+        AuthRateLimitFilter filter = filter();
+
+        assertThat(post(filter, "/api/share-invites/token-a/accept", "203.0.113.10")
+                .getStatus()).isEqualTo(200);
+        assertThat(post(filter, "/api/share-invites/token-b/accept", "203.0.113.10")
+                .getStatus()).isEqualTo(200);
+        assertThat(post(filter, "/api/share-invites/token-c/accept", "203.0.113.10")
+                .getStatus()).isEqualTo(429);
+
+        // Lista de pendentes e aceite dentro do app exigem sessão:
+        // fora do limite, como o resto da API autenticada.
+        for (int i = 0; i < 5; i++) {
+            assertThat(get(filter, "/api/share-invites/pending", "203.0.113.10")
+                    .getStatus()).isEqualTo(200);
+            assertThat(post(filter, "/api/share-invites/pending/7/accept", "203.0.113.10")
+                    .getStatus()).isEqualTo(200);
+        }
     }
 }

@@ -16,6 +16,22 @@ public interface AccountShareRepository extends JpaRepository<AccountShare, Long
 
     boolean existsByAccountId(Long accountId);
 
+    /** Quantas pessoas têm acesso vigente à conta (teto por conta). */
+    long countByAccountId(Long accountId);
+
+    /**
+     * Quem tem acesso à conta, com a pessoa carregada junto para a
+     * tela de compartilhamento do dono não disparar uma consulta
+     * preguiçosa por membro.
+     */
+    @Query("""
+            SELECT s FROM AccountShare s
+            JOIN FETCH s.user
+            WHERE s.account.id = :accountId
+            ORDER BY s.createdAt, s.id
+            """)
+    List<AccountShare> findByAccountIdWithUser(@Param("accountId") Long accountId);
+
     /**
      * Compartilhamentos das contas ativas compartilhadas com a pessoa,
      * já com conta e dono carregados.

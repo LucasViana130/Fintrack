@@ -6,6 +6,7 @@ import com.projeto.fintrack.domain.exception.ForbiddenException;
 import com.projeto.fintrack.domain.exception.InvalidRefreshTokenException;
 import com.projeto.fintrack.domain.exception.ResourceNotFoundException;
 import com.projeto.fintrack.domain.exception.UnauthorizedException;
+import com.projeto.fintrack.observability.RequestIdFilter;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
@@ -38,7 +39,8 @@ import java.util.stream.Stream;
 public class GlobalExceptionHandler {
 
     private void logClientError(HttpServletRequest request, int status, String message) {
-        log.warn("{} {} -> {}: {}", request.getMethod(), request.getRequestURI(), status, message);
+        log.warn("{} {} -> {}: {}", request.getMethod(),
+                RequestIdFilter.maskSensitivePath(request.getRequestURI()), status, message);
     }
 
     @ExceptionHandler(ResourceNotFoundException.class)
@@ -222,7 +224,8 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(Exception.class)
     @ResponseStatus(HttpStatus.INTERNAL_SERVER_ERROR)
     public ErrorResponse handleGeneral(Exception ex, HttpServletRequest request) {
-        log.error("Erro inesperado em {} {}", request.getMethod(), request.getRequestURI(), ex);
+        log.error("Erro inesperado em {} {}", request.getMethod(),
+                RequestIdFilter.maskSensitivePath(request.getRequestURI()), ex);
         return new ErrorResponse(500, "Internal Server Error", "Ocorreu um erro inesperado.");
     }
 }

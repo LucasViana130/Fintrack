@@ -18,7 +18,7 @@ import java.util.Map;
 
 /**
  * Envia os e-mails do FinTrack pela API HTTP do Brevo (recuperação de
- * senha e alertas).
+ * senha, alertas e convite de compartilhamento).
  *
  * <p>Por que Brevo: o plano gratuito manda 300 e-mails por dia sem
  * cartão e permite verificar um remetente único, sem domínio próprio
@@ -103,6 +103,84 @@ public class BrevoEmailSender {
         sendEmail(toEmail, toName, "FinTrack — redefinição de senha",
                 textBody(toName, resetLink), htmlBody(toName, resetLink),
                 "e-mail de recuperação de senha");
+    }
+
+    /**
+     * Manda o convite para compartilhar uma conta e diz se o e-mail
+     * saiu — diferente da recuperação de senha, aqui quem convidou
+     * pode (e precisa) saber se o convite chegou, para reenviar.
+     *
+     * <p>O texto se adapta a quem já tem conta ou não ("aceite" ×
+     * "crie sua conta e aceite"), mas essa informação fica só no
+     * e-mail: a resposta para o dono nunca revela se o e-mail
+     * convidado já é cadastrado.
+     *
+     * @return true se o Brevo aceitou o envio
+     */
+    public boolean sendAccountShareInvite(String toEmail, String inviterName,
+                                          String accountName, String roleLabel,
+                                          String inviteLink, boolean hasAccount) {
+        if (!isConfigured()) {
+            log.warn("Convite de compartilhamento criado, mas o envio de e-mail não está "
+                    + "configurado (BREVO_API_KEY/MAIL_FROM_EMAIL). Nenhum e-mail foi enviado.");
+            if (environment.acceptsProfiles(Profiles.of("dev"))) {
+                // Só em desenvolvimento, como no link de recuperação:
+                // permite testar o fluxo sem conta no Brevo.
+                log.info("[dev] Link de convite de compartilhamento para {}: {}",
+                        toEmail, inviteLink);
+            }
+            return false;
+        }
+        // O nome do destinatário é o próprio e-mail: quem convida não
+        // necessariamente sabe (nem precisa dizer) o nome da pessoa.
+        return sendEmail(toEmail, toEmail,
+                "FinTrack — convite para compartilhar uma conta",
+                inviteTextBody(inviterName, accountName, roleLabel, inviteLink, hasAccount),
+                inviteHtmlBody(inviterName, accountName, roleLabel, inviteLink, hasAccount),
+                "e-mail de convite de compartilhamento");
+    }
+
+    private String inviteTextBody(String inviterName, String accountName,
+                                  String roleLabel, String inviteLink,
+                                  boolean hasAccount) {
+        String nextStep = hasAccount
+                ? "Abra o link abaixo, entre com este e-mail e aceite o convite:"
+                : "Abra o link abaixo, crie sua conta gratuita com este e-mail e aceite o convite:";
+        return """
+                Olá.
+
+                %s convidou você para acompanhar a conta "%s" no FinTrack,
+                com permissão de %s.
+
+                %s
+
+                %s
+
+                O convite vale por 7 dias e só pode ser aceito por quem
+                estiver logado com este e-mail. Se você não conhece quem
+                convidou, ignore este e-mail: nada muda para você.
+                """.formatted(inviterName, accountName, roleLabel, nextStep, inviteLink);
+    }
+
+    private String inviteHtmlBody(String inviterName, String accountName,
+                                  String roleLabel, String inviteLink,
+                                  boolean hasAccount) {
+        String nextStep = hasAccount
+                ? "Abra o link abaixo, entre com este e-mail e aceite o convite:"
+                : "Abra o link abaixo, crie sua conta gratuita com este e-mail e aceite o convite:";
+        // Nomes vêm de cadastro/conta de outra pessoa: escapados para
+        // um "<" no nome não virar marcação no e-mail.
+        return """
+                <p>Olá.</p>
+                <p>%s convidou você para acompanhar a conta &quot;%s&quot; no FinTrack,
+                com permissão de %s.</p>
+                <p>%s</p>
+                <p><a href="%s">Ver o convite</a></p>
+                <p>O convite vale por 7 dias e só pode ser aceito por quem
+                estiver logado com este e-mail. Se você não conhece quem
+                convidou, ignore este e-mail: nada muda para você.</p>
+                """.formatted(escapeHtml(inviterName), escapeHtml(accountName),
+                escapeHtml(roleLabel), nextStep, inviteLink);
     }
 
     /**

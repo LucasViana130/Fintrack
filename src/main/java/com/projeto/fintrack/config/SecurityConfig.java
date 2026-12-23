@@ -52,6 +52,15 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login",
                                 "/api/auth/refresh", "/api/auth/logout",
                                 "/api/auth/forgot-password", "/api/auth/reset-password").permitAll()
+                        // Prévia do convite de compartilhamento: quem
+                        // clica no e-mail pode ainda não ter conta. A
+                        // credencial é o token do link, e o rate limit
+                        // cobre a rota. A lista de convites pendentes
+                        // vem antes e continua exigindo sessão — sem
+                        // esta ordem, o "*" abaixo a abriria também.
+                        .requestMatchers(HttpMethod.GET, "/api/share-invites/pending")
+                                .authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/share-invites/*").permitAll()
                         .requestMatchers("/swagger-ui/**", "/api-docs/**", "/swagger-ui.html").permitAll()
                         // Health check e info são públicos de propósito:
                         // quem monitora o deploy (Render, um uptime

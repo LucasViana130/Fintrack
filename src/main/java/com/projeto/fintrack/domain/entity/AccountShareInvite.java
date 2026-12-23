@@ -21,9 +21,9 @@ import java.time.LocalDateTime;
  * {@code uq_invite_pending} garante no máximo um pendente por
  * conta+e-mail; os encerrados ficam como histórico.
  *
- * <p>Os endpoints que criam e aceitam convites chegam numa fatia
- * posterior do compartilhamento; a entidade nasce junto da tabela
- * para o Hibernate validar o schema inteiro desde já.
+ * <p>Quem cria, aceita, revoga e cancela é o
+ * {@code AccountSharingService}; reenviar gera um convite novo e
+ * revoga o anterior, para só o link mais recente valer.
  */
 @Entity
 @Table(name = "account_share_invites")

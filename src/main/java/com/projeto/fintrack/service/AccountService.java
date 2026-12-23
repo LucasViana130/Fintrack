@@ -8,12 +8,15 @@ import com.projeto.fintrack.domain.enums.AccountRole;
 import com.projeto.fintrack.domain.exception.BusinessException;
 import com.projeto.fintrack.mapper.AccountMapper;
 import com.projeto.fintrack.repository.AccountRepository;
+import com.projeto.fintrack.repository.AccountShareInviteRepository;
 import com.projeto.fintrack.service.AccountAccessService.AccountAccess;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -37,6 +40,8 @@ public class AccountService {
     private final AccountMapper accountMapper;
     private final UserService userService;
     private final AccountAccessService accountAccessService;
+    private final AccountShareInviteRepository inviteRepository;
+    private final Clock clock;
 
     @Transactional
     public AccountResponse create(AccountRequest request) {
@@ -137,5 +142,10 @@ public class AccountService {
         Account account = accountAccessService.requireOwner(id, user).account();
         account.setActive(false);
         accountRepository.save(account);
+        // Desativar encerra o compartilhamento na prática: além de a
+        // conta sumir para os convidados, os convites pendentes dela
+        // são invalidados — nenhum link antigo pode abrir uma conta
+        // que o dono fechou.
+        inviteRepository.revokePendingForAccount(id, LocalDateTime.now(clock));
     }
 }

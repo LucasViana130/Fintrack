@@ -11,6 +11,7 @@ import com.projeto.fintrack.dto.request.AccountRequest;
 import com.projeto.fintrack.dto.response.AccountResponse;
 import com.projeto.fintrack.mapper.AccountMapper;
 import com.projeto.fintrack.repository.AccountRepository;
+import com.projeto.fintrack.repository.AccountShareInviteRepository;
 import com.projeto.fintrack.service.AccountAccessService.AccountAccess;
 import com.projeto.fintrack.support.TestFixtures;
 import org.junit.jupiter.api.BeforeEach;
@@ -20,9 +21,13 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Set;
 
@@ -55,6 +60,12 @@ class AccountServiceTest {
     private UserService userService;
     @Mock
     private AccountAccessService accountAccessService;
+    @Mock
+    private AccountShareInviteRepository inviteRepository;
+    // Relógio fixo para o @InjectMocks entregar ao service.
+    @Spy
+    private Clock clock = Clock.fixed(
+            Instant.parse("2026-12-23T15:00:00Z"), ZoneId.of("America/Sao_Paulo"));
 
     @InjectMocks
     private AccountService service;
@@ -221,6 +232,9 @@ class AccountServiceTest {
 
         assertThat(account.getActive()).isFalse();
         verify(accountRepository).save(account);
+        // Desativar invalida os convites pendentes da conta.
+        verify(inviteRepository).revokePendingForAccount(
+                org.mockito.ArgumentMatchers.eq(10L), org.mockito.ArgumentMatchers.any());
     }
 
     @Test

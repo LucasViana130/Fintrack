@@ -46,6 +46,7 @@ Interface em produção, com conta de demonstração e dados fictícios.
 - **Recuperação de senha** — link de uso único enviado por e-mail (Brevo, plano gratuito), válido por 1 hora, com o token guardado só como hash. A resposta ao pedido é sempre genérica, exista a conta ou não, e redefinir a senha revoga todas as sessões.
 - **Alertas de recorrentes por e-mail** — opcional, desligado por padrão. Uma vez por dia, um workflow agendado do GitHub Actions acorda a API e dispara a checagem interna: quem ligou o alerta recebe um e-mail agrupado com as recorrentes vencendo em até 2 dias, sem repetir aviso da mesma ocorrência.
 - **Resumo mensal por e-mail** — opcional, desligado por padrão. Nos primeiros dias de cada mês, a mesma checagem diária envia o fechamento do mês anterior: receitas, despesas, saldo e as cinco categorias que mais pesaram, uma vez só por mês. Mês sem movimento não gera e-mail.
+- **Compartilhamento de conta** — o dono convida outra pessoa por e-mail para uma conta específica, como leitora (só vê) ou editora (vê e lança); o resto da vida financeira dos dois continua privado. Convite com link de uso único válido por 7 dias (token só como hash), aceite pelo link ou pela lista de convites pendentes dentro do app, troca de papel, revogação e saída a qualquer momento. Quem é convidado vê os lançamentos com autoria, lança com as categorias do dono da conta e não mistura o saldo compartilhado no total pessoal; relatórios, orçamento e alertas agregam pelo dono da conta. Revogar desativa as regras recorrentes que o convidado criou e vale já na requisição seguinte.
 - **Alertas de orçamento por e-mail** — opcional, desligado por padrão e ligado nas configurações. Ao cruzar 80% ou atingir 100% do limite mensal de uma categoria, chega um e-mail por categoria, faixa e mês, sem repetição. A checagem é centralizada: transação manual, importação, parcelamento e geração de recorrentes passam pelo mesmo cálculo, consolidado por operação para não virar enxurrada.
 
 ## Arquitetura
@@ -255,6 +256,11 @@ Não existe perfil padrão de propósito: se um deploy esquecer de declarar o pe
 | `AUTH_RATE_LIMIT_REFRESH_MAX` | Não | `60` | Renovações de sessão por IP na janela |
 | `AUTH_RATE_LIMIT_FORGOT_PASSWORD_MAX` | Não | `5` | Pedidos de recuperação de senha por IP na janela |
 | `AUTH_RATE_LIMIT_RESET_PASSWORD_MAX` | Não | `10` | Redefinições de senha por IP na janela |
+| `AUTH_RATE_LIMIT_SHARE_INVITE_PREVIEW_MAX` | Não | `20` | Prévias de convite de compartilhamento por IP na janela |
+| `AUTH_RATE_LIMIT_SHARE_INVITE_ACCEPT_MAX` | Não | `10` | Aceites de convite pelo link por IP na janela |
+| `SHARE_INVITE_EXPIRATION_DAYS` | Não | `7` | Validade do link de convite de compartilhamento, em dias |
+| `SHARE_MAX_PEOPLE_PER_ACCOUNT` | Não | `10` | Teto de pessoas por conta compartilhada (ativas + convites pendentes) |
+| `SHARE_MAX_INVITES_PER_DAY` | Não | `10` | Teto de convites por dono por dia |
 | `BREVO_API_KEY` | Para enviar e-mail | — | Chave da API do Brevo (recuperação de senha e alertas); sem ela, nenhum e-mail sai e o log avisa |
 | `INTERNAL_ALERT_SECRET` | Para a checagem diária | — | Segredo do endpoint interno de alertas; o mesmo valor vai como secret do repositório no GitHub. Sem ele, o endpoint responde 404 e a checagem diária não roda |
 | `MAIL_FROM_EMAIL` | Para enviar e-mail | — | Remetente verificado no Brevo |
@@ -268,7 +274,7 @@ O `.env.example` documenta as variáveis do Compose (`DB_PORT` e `API_PORT` tamb
 
 ## Endpoints principais
 
-Todos os endpoints de `/api` exigem `Authorization: Bearer <token>`, exceto cadastro, login, refresh, logout e recuperação de senha. Erros seguem um formato único em JSON, com mensagem em português e o `requestId` da requisição.
+Todos os endpoints de `/api` exigem `Authorization: Bearer <token>`, exceto cadastro, login, refresh, logout, recuperação de senha e a prévia pública do convite de compartilhamento. Erros seguem um formato único em JSON, com mensagem em português e o `requestId` da requisição.
 
 | Método e rota | Descrição |
 | --- | --- |
@@ -281,7 +287,17 @@ Todos os endpoints de `/api` exigem `Authorization: Bearer <token>`, exceto cada
 | `GET` / `PUT /api/users/me` | Perfil do usuário logado |
 | `GET` / `PUT /api/alert-preferences` | Preferências de alertas por e-mail |
 | `POST /internal/alerts/daily` | Checagem diária de alertas (interno, segredo no cabeçalho `X-Internal-Secret`) |
-| `POST` `GET` `PUT` `DELETE /api/accounts` | CRUD de contas (listagem já traz o saldo) |
+| `POST` `GET` `PUT` `DELETE /api/accounts` | CRUD de contas (listagem já traz o saldo, o papel de quem chama e contas compartilhadas) |
+| `POST` `GET /api/accounts/{id}/shares` | Convidar para a conta e listar membros/convites (somente o dono) |
+| `PATCH` `DELETE /api/accounts/{id}/shares/{userId}` | Trocar papel e revogar acesso (somente o dono) |
+| `DELETE /api/accounts/{id}/shares/me` | Sair do compartilhamento |
+| `POST /api/accounts/{id}/shares/invites/{inviteId}/resend` | Reenviar convite com link novo (somente o dono) |
+| `DELETE /api/accounts/{id}/shares/invites/{inviteId}` | Cancelar convite pendente (somente o dono) |
+| `GET /api/share-invites/{token}` | Prévia pública do convite pelo link do e-mail |
+| `POST /api/share-invites/{token}/accept` | Aceitar convite pelo link, logado com o e-mail convidado |
+| `GET /api/share-invites/pending` | Convites pendentes para o meu e-mail |
+| `POST /api/share-invites/pending/{inviteId}/accept` | Aceitar convite pendente dentro do app |
+| `DELETE /api/share-invites/pending/{inviteId}` | Recusar convite pendente |
 | `POST` `GET` `PUT` `DELETE /api/categories` | CRUD de categorias |
 | `POST` `GET` `PUT` `DELETE /api/transactions` | CRUD de transações, com filtros e paginação |
 | `POST /api/transactions/installments` | Cria uma compra parcelada |
@@ -326,7 +342,7 @@ A documentação interativa completa (Swagger) fica disponível no perfil `dev`.
 ./mvnw verify   # unitários + integração (Testcontainers) + cobertura JaCoCo
 ```
 
-São 345 testes unitários cobrindo services, parser de CSV, filtros de segurança e observabilidade, com relógio injetável nos testes que dependem de data. Os testes de integração sobem um PostgreSQL real via Testcontainers e validam a aplicação inteira, incluindo as migrations. O relatório de cobertura do JaCoCo sai em `target/site/jacoco`.
+São 377 testes unitários cobrindo services, parser de CSV, filtros de segurança e observabilidade, com relógio injetável nos testes que dependem de data. Os testes de integração sobem um PostgreSQL real via Testcontainers e validam a aplicação inteira, incluindo as migrations. O relatório de cobertura do JaCoCo sai em `target/site/jacoco`.
 
 **Contrato da API.** O OpenAPI gerado pelo springdoc tem snapshot versionado em [`docs/openapi.json`](docs/openapi.json): o teste de integração `OpenApiContractIT` reprova se o contrato gerado divergir do arquivo, e valida as respostas reais das rotas principais (login, transações paginadas, os três relatórios e o formato de erro) contra o schema publicado. No CI, um job com o [oasdiff](https://github.com/oasdiff/oasdiff) compara o snapshot novo com o da base e reprova mudança incompatível (rota removida, campo renomeado, tipo alterado). Mudança de contrato intencional regenera o snapshot com `./mvnw verify -Dit.test=OpenApiContractIT -Dopenapi.snapshot.update=true` e o diff do arquivo entra na revisão — ver [ADR 0008](docs/adr/0008-contrato-openapi-snapshot.md).
 

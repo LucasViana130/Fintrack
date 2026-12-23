@@ -21,6 +21,8 @@ application:
       refresh-max-attempts: 100000
       forgot-password-max-attempts: 100000
       reset-password-max-attempts: 100000
+      share-invite-preview-max-attempts: 100000
+      share-invite-accept-max-attempts: 100000
       window-minutes: 5
 
 spring:

@@ -114,4 +114,18 @@ class RequestIdFilterTest {
     private FilterChain capturingChain(AtomicReference<String> mdcDuringChain) {
         return (req, res) -> mdcDuringChain.set(MDC.get(RequestIdFilter.MDC_KEY));
     }
+
+    @Test
+    @DisplayName("token do convite no caminho é mascarado no log")
+    void maskSensitivePath_shareInviteToken_masked() {
+        assertThat(RequestIdFilter.maskSensitivePath("/api/share-invites/abc123"))
+                .isEqualTo("/api/share-invites/***");
+        assertThat(RequestIdFilter.maskSensitivePath("/api/share-invites/abc123/accept"))
+                .isEqualTo("/api/share-invites/***/accept");
+        // Pendentes não carregam segredo e o resto da API não muda.
+        assertThat(RequestIdFilter.maskSensitivePath("/api/share-invites/pending"))
+                .isEqualTo("/api/share-invites/pending");
+        assertThat(RequestIdFilter.maskSensitivePath("/api/accounts/10/shares"))
+                .isEqualTo("/api/accounts/10/shares");
+    }
 }

@@ -26,8 +26,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
 /**
- * Limita quantas tentativas de login, cadastro, renovação de sessão e
- * recuperação de senha um mesmo IP pode
+ * Limita quantas tentativas de login, cadastro, renovação de sessão,
+ * recuperação de senha e convite de compartilhamento um mesmo IP pode
  * fazer numa janela de tempo, para dificultar força bruta de senha e
  * criação em massa de contas.
  *
@@ -83,6 +83,12 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
     static final String REFRESH_PATH = "/api/auth/refresh";
     static final String FORGOT_PASSWORD_PATH = "/api/auth/forgot-password";
     static final String RESET_PASSWORD_PATH = "/api/auth/reset-password";
+    // Prévia e aceite do convite carregam o token no caminho, então o
+    // contador usa este balde fixo em vez da URI: com a URI, cada
+    // token testado ganharia um contador novo e o limite não valeria.
+    static final String SHARE_INVITE_PREFIX = "/api/share-invites/";
+    static final String SHARE_INVITE_PREVIEW_BUCKET = "share-invite-preview";
+    static final String SHARE_INVITE_ACCEPT_BUCKET = "share-invite-accept";
 
     // Teto de chaves (IP + endpoint) guardadas. Acima disso, varremos o
     // mapa removendo o que já expirou. 10 mil chaves com poucas dezenas
@@ -109,6 +115,8 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
     private final int refreshMaxAttempts;
     private final int forgotPasswordMaxAttempts;
     private final int resetPasswordMaxAttempts;
+    private final int shareInvitePreviewMaxAttempts;
+    private final int shareInviteAcceptMaxAttempts;
     private final Duration window;
 
     // Chave "endpoint|ip" -> instantes das tentativas dentro da janela,
@@ -128,6 +136,10 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
             int forgotPasswordMaxAttempts,
             @Value("${application.security.rate-limit.reset-password-max-attempts:10}")
             int resetPasswordMaxAttempts,
+            @Value("${application.security.rate-limit.share-invite-preview-max-attempts:20}")
+            int shareInvitePreviewMaxAttempts,
+            @Value("${application.security.rate-limit.share-invite-accept-max-attempts:10}")
+            int shareInviteAcceptMaxAttempts,
             @Value("${application.security.rate-limit.window-minutes:5}")
             long windowMinutes
     ) {
@@ -138,6 +150,8 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         this.refreshMaxAttempts = refreshMaxAttempts;
         this.forgotPasswordMaxAttempts = forgotPasswordMaxAttempts;
         this.resetPasswordMaxAttempts = resetPasswordMaxAttempts;
+        this.shareInvitePreviewMaxAttempts = shareInvitePreviewMaxAttempts;
+        this.shareInviteAcceptMaxAttempts = shareInviteAcceptMaxAttempts;
         this.window = Duration.ofMinutes(windowMinutes);
     }
 
@@ -148,8 +162,8 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
             @NonNull FilterChain filterChain
     ) throws ServletException, IOException {
 
-        Integer limit = limitFor(request);
-        if (limit == null) {
+        Bucket bucket = bucketFor(request);
+        if (bucket == null) {
             // Fora de login/cadastro este filtro não existe: o restante
             // da API já exige token e não é alvo de força bruta.
             filterChain.doFilter(request, response);
@@ -157,15 +171,17 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         }
 
         String ip = clientIp(request);
-        String key = request.getRequestURI() + "|" + ip;
+        String key = bucket.name() + "|" + ip;
         Instant now = clock.instant();
 
-        long retryAfterSeconds = tryAcquire(key, limit, now);
+        long retryAfterSeconds = tryAcquire(key, bucket.limit(), now);
         if (retryAfterSeconds > 0) {
             // Sem corpo nem cabeçalho no log: só quem (IP) e onde
             // (endpoint), que é o que interessa para enxergar abuso.
-            log.warn("Rate limit de autenticação acionado: {} {} a partir de {}",
-                    request.getMethod(), request.getRequestURI(), ip);
+            // O balde, não a URI: a URI do convite carrega o token, e
+            // token não vai para log nem quando o limite dispara.
+            log.warn("Rate limit acionado: {} {} a partir de {}",
+                    request.getMethod(), bucket.name(), ip);
             response.setStatus(429);
             response.setHeader("Retry-After", String.valueOf(retryAfterSeconds));
             response.setContentType(MediaType.APPLICATION_JSON_VALUE);
@@ -230,12 +246,16 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         });
     }
 
-    // Só POST nos endpoints de autenticação é limitado. O refresh
-    // entra com limite generoso: ele é chamado automaticamente pelo
-    // frontend a cada expiração do acesso (15 minutos) e em rajadas
-    // quando várias requisições falham juntas — mas continua sendo um
-    // endpoint público que aceita um segredo, então um teto por IP
-    // dificulta testar refresh tokens roubados em massa.
+    /** Balde de contagem: nome estável (sem token) e limite dele. */
+    private record Bucket(String name, int limit) {}
+
+    // Só as rotas públicas que aceitam um segredo ou disparam e-mail
+    // são limitadas. O refresh entra com limite generoso: ele é
+    // chamado automaticamente pelo frontend a cada expiração do
+    // acesso (15 minutos) e em rajadas quando várias requisições
+    // falham juntas — mas continua sendo um endpoint público que
+    // aceita um segredo, então um teto por IP dificulta testar
+    // refresh tokens roubados em massa.
     //
     // A recuperação de senha entra com limites apertados: pedir o
     // link dispara um e-mail (uso legítimo é raro — ninguém esquece a
@@ -243,19 +263,58 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
     // segredo, então o teto dificulta testar tokens em massa. Há
     // ainda um limite de e-mails por conta no PasswordResetService,
     // para quem troca de IP para encher a caixa de entrada alheia.
-    // Qualquer outra rota/método devolve null e passa direto.
-    private Integer limitFor(HttpServletRequest request) {
-        if (!"POST".equalsIgnoreCase(request.getMethod())) {
+    //
+    // O convite de compartilhamento idem: a prévia é pública e o
+    // aceite recebe o token do link. A lista de pendentes e o aceite
+    // dentro do app exigem sessão e ficam fora, como o resto da API
+    // autenticada. Qualquer outra rota/método devolve null e passa
+    // direto.
+    private Bucket bucketFor(HttpServletRequest request) {
+        String uri = request.getRequestURI();
+        if ("POST".equalsIgnoreCase(request.getMethod())) {
+            Bucket auth = switch (uri) {
+                case LOGIN_PATH -> new Bucket(LOGIN_PATH, loginMaxAttempts);
+                case REGISTER_PATH -> new Bucket(REGISTER_PATH, registerMaxAttempts);
+                case REFRESH_PATH -> new Bucket(REFRESH_PATH, refreshMaxAttempts);
+                case FORGOT_PASSWORD_PATH ->
+                        new Bucket(FORGOT_PASSWORD_PATH, forgotPasswordMaxAttempts);
+                case RESET_PASSWORD_PATH ->
+                        new Bucket(RESET_PASSWORD_PATH, resetPasswordMaxAttempts);
+                default -> null;
+            };
+            if (auth != null) {
+                return auth;
+            }
+            if (isShareInviteAccept(uri)) {
+                return new Bucket(SHARE_INVITE_ACCEPT_BUCKET, shareInviteAcceptMaxAttempts);
+            }
             return null;
         }
-        return switch (request.getRequestURI()) {
-            case LOGIN_PATH -> loginMaxAttempts;
-            case REGISTER_PATH -> registerMaxAttempts;
-            case REFRESH_PATH -> refreshMaxAttempts;
-            case FORGOT_PASSWORD_PATH -> forgotPasswordMaxAttempts;
-            case RESET_PASSWORD_PATH -> resetPasswordMaxAttempts;
-            default -> null;
-        };
+        if ("GET".equalsIgnoreCase(request.getMethod()) && isShareInvitePreview(uri)) {
+            return new Bucket(SHARE_INVITE_PREVIEW_BUCKET, shareInvitePreviewMaxAttempts);
+        }
+        return null;
+    }
+
+    // GET /api/share-invites/{token}: um segmento só depois do
+    // prefixo, e nunca o "pending" da lista autenticada.
+    private boolean isShareInvitePreview(String uri) {
+        if (!uri.startsWith(SHARE_INVITE_PREFIX)) {
+            return false;
+        }
+        String rest = uri.substring(SHARE_INVITE_PREFIX.length());
+        return !rest.isEmpty() && !rest.contains("/") && !"pending".equals(rest);
+    }
+
+    // POST /api/share-invites/{token}/accept, sem pegar o aceite da
+    // lista de pendentes (/pending/{id}/accept, autenticado).
+    private boolean isShareInviteAccept(String uri) {
+        if (!uri.startsWith(SHARE_INVITE_PREFIX) || !uri.endsWith("/accept")) {
+            return false;
+        }
+        String token = uri.substring(
+                SHARE_INVITE_PREFIX.length(), uri.length() - "/accept".length());
+        return !token.isEmpty() && !token.contains("/");
     }
 
     private String clientIp(HttpServletRequest request) {

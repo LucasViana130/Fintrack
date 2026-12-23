@@ -193,8 +193,8 @@ public class RecurringTransactionService {
     /**
      * Desativa as regras ativas que um convidado criou numa conta.
      *
-     * <p>É a regra de limpeza da revogação (a revogação em si chega
-     * na fatia dos convites): quando o acesso do convidado cai, as
+     * <p>É a regra de limpeza da revogação e da saída do convidado:
+     * quando o acesso dele cai, as
      * regras dele naquela conta precisam parar de gerar lançamento no
      * extrato do dono para sempre. As transações já geradas ficam,
      * com a autoria preservada — são histórico, não do convidado.

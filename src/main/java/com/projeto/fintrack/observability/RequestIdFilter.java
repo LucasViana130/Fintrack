@@ -85,12 +85,35 @@ public class RequestIdFilter extends OncePerRequestFilter {
             // dado pessoal (um e-mail numa busca, por exemplo) e não
             // ajudam a depurar. Corpo e cabeçalhos, idem — nunca.
             log.info("{} {} -> {} ({} ms)",
-                    request.getMethod(), request.getRequestURI(),
+                    request.getMethod(), maskSensitivePath(request.getRequestURI()),
                     response.getStatus(), durationMs);
             // Limpar sempre: a thread volta para o pool e será reusada
             // por outra requisição, que não pode herdar este ID.
             MDC.remove(MDC_KEY);
         }
+    }
+
+    /**
+     * Caminho seguro para log: o token do convite de compartilhamento
+     * viaja no caminho ({@code /api/share-invites/{token}}), e log com
+     * token é convite esperando para vazar — vale por 7 dias. O
+     * segmento do token vira {@code ***}; a lista de pendentes, que
+     * não carrega segredo, fica como está. Quem mais loga caminho
+     * (o tratamento de erros) usa esta mesma máscara.
+     */
+    public static String maskSensitivePath(String uri) {
+        String prefix = "/api/share-invites/";
+        if (uri == null || !uri.startsWith(prefix)) {
+            return uri;
+        }
+        String rest = uri.substring(prefix.length());
+        if (rest.isEmpty() || rest.startsWith("pending")) {
+            return uri;
+        }
+        int slash = rest.indexOf('/');
+        return slash < 0
+                ? prefix + "***"
+                : prefix + "***" + rest.substring(slash);
     }
 
     private String resolveRequestId(String incoming) {
