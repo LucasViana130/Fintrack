@@ -3243,8 +3243,20 @@
     },
     "/api/reports/balance-evolution": {
       "get": {
-        "description": "Retorna sempre os últimos 12 meses consecutivos, com zeros nos meses sem movimento. O campo balance é o resultado do mês (receitas menos despesas), não o saldo acumulado.",
+        "description": "Retorna sempre os últimos 12 meses consecutivos, com zeros nos meses sem movimento. O campo balance é o resultado do mês (receitas menos despesas), não o saldo acumulado. Sem accountId, soma só as contas próprias; com accountId, só aquela conta (exige acesso a ela).",
         "operationId": "getBalanceEvolution",
+        "parameters": [
+          {
+            "description": "Conta específica (própria ou compartilhada com você); sem ele, só contas próprias",
+            "in": "query",
+            "name": "accountId",
+            "required": false,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -3323,6 +3335,7 @@
     },
     "/api/reports/expenses-by-category": {
       "get": {
+        "description": "Sem accountId, soma só as contas próprias. Com accountId, soma só aquela conta (exige acesso a ela).",
         "operationId": "getExpensesByCategory",
         "parameters": [
           {
@@ -3341,6 +3354,16 @@
             "schema": {
               "format": "date",
               "type": "string"
+            }
+          },
+          {
+            "description": "Conta específica (própria ou compartilhada com você); sem ele, só contas próprias",
+            "in": "query",
+            "name": "accountId",
+            "required": false,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
             }
           }
         ],
@@ -3422,6 +3445,7 @@
     },
     "/api/reports/monthly-summary": {
       "get": {
+        "description": "Sem accountId, soma só as contas próprias. Com accountId, soma só aquela conta (exige acesso a ela).",
         "operationId": "getMonthlySummary",
         "parameters": [
           {
@@ -3443,6 +3467,16 @@
               "format": "int32",
               "maximum": 12,
               "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Conta específica (própria ou compartilhada com você); sem ele, só contas próprias",
+            "in": "query",
+            "name": "accountId",
+            "required": false,
+            "schema": {
+              "format": "int64",
               "type": "integer"
             }
           }

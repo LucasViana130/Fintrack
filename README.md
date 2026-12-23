@@ -294,9 +294,9 @@ Todos os endpoints de `/api` exigem `Authorization: Bearer <token>`, exceto cada
 | `POST` `GET` `PUT` `DELETE /api/savings-goals` | Metas de economia com progresso e aporte mensal sugerido |
 | `POST /api/savings-goals/{id}/deposits` | Aporta (positivo) ou retira (negativo) valor de uma meta |
 | `POST` `GET` `PUT` `DELETE /api/recurring-transactions` | Regras de transações recorrentes |
-| `GET /api/reports/monthly-summary` | Resumo do mês |
-| `GET /api/reports/expenses-by-category` | Despesas agrupadas por categoria |
-| `GET /api/reports/balance-evolution` | Evolução do saldo em 12 meses |
+| `GET /api/reports/monthly-summary` | Resumo do mês (só contas próprias; `?accountId=` filtra numa conta) |
+| `GET /api/reports/expenses-by-category` | Despesas agrupadas por categoria (só contas próprias; `?accountId=` filtra numa conta) |
+| `GET /api/reports/balance-evolution` | Evolução do saldo em 12 meses (só contas próprias; `?accountId=` filtra numa conta) |
 | `GET /actuator/health` | Saúde da aplicação (público, sem detalhes) |
 | `GET /actuator/health/readiness` | Pronto para tráfego, incluindo o banco |
 | `GET /actuator/health/liveness` | Processo vivo |
@@ -326,7 +326,7 @@ A documentação interativa completa (Swagger) fica disponível no perfil `dev`.
 ./mvnw verify   # unitários + integração (Testcontainers) + cobertura JaCoCo
 ```
 
-São 333 testes unitários cobrindo services, parser de CSV, filtros de segurança e observabilidade, com relógio injetável nos testes que dependem de data. Os testes de integração sobem um PostgreSQL real via Testcontainers e validam a aplicação inteira, incluindo as migrations. O relatório de cobertura do JaCoCo sai em `target/site/jacoco`.
+São 345 testes unitários cobrindo services, parser de CSV, filtros de segurança e observabilidade, com relógio injetável nos testes que dependem de data. Os testes de integração sobem um PostgreSQL real via Testcontainers e validam a aplicação inteira, incluindo as migrations. O relatório de cobertura do JaCoCo sai em `target/site/jacoco`.
 
 **Contrato da API.** O OpenAPI gerado pelo springdoc tem snapshot versionado em [`docs/openapi.json`](docs/openapi.json): o teste de integração `OpenApiContractIT` reprova se o contrato gerado divergir do arquivo, e valida as respostas reais das rotas principais (login, transações paginadas, os três relatórios e o formato de erro) contra o schema publicado. No CI, um job com o [oasdiff](https://github.com/oasdiff/oasdiff) compara o snapshot novo com o da base e reprova mudança incompatível (rota removida, campo renomeado, tipo alterado). Mudança de contrato intencional regenera o snapshot com `./mvnw verify -Dit.test=OpenApiContractIT -Dopenapi.snapshot.update=true` e o diff do arquivo entra na revisão — ver [ADR 0008](docs/adr/0008-contrato-openapi-snapshot.md).
 

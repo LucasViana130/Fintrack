@@ -90,15 +90,15 @@ class MonthlySummaryAlertServiceTest {
     }
 
     private void decemberTotals(String income, String expenses) {
-        lenient().when(transactionRepository.sumByUserAndTypeAndPeriod(
+        lenient().when(transactionRepository.sumByOwnAccountsAndTypeAndPeriod(
                         eq(1L), eq(TransactionType.INCOME),
                         eq(LocalDate.of(2026, 12, 1)), eq(LocalDate.of(2027, 1, 1))))
                 .thenReturn(new BigDecimal(income));
-        lenient().when(transactionRepository.sumByUserAndTypeAndPeriod(
+        lenient().when(transactionRepository.sumByOwnAccountsAndTypeAndPeriod(
                         eq(1L), eq(TransactionType.EXPENSE),
                         eq(LocalDate.of(2026, 12, 1)), eq(LocalDate.of(2027, 1, 1))))
                 .thenReturn(new BigDecimal(expenses));
-        lenient().when(transactionRepository.sumExpensesByCategory(
+        lenient().when(transactionRepository.sumExpensesByCategoryOwnAccounts(
                         eq(1L), eq(LocalDate.of(2026, 12, 1)), eq(LocalDate.of(2026, 12, 31))))
                 .thenReturn(List.of());
     }
@@ -134,7 +134,7 @@ class MonthlySummaryAlertServiceTest {
     void checkMonthlySummary_topCategories_limitedToFiveInOrder() {
         optedIn();
         decemberTotals("5000.00", "3200.50");
-        when(transactionRepository.sumExpensesByCategory(
+        when(transactionRepository.sumExpensesByCategoryOwnAccounts(
                 eq(1L), eq(LocalDate.of(2026, 12, 1)), eq(LocalDate.of(2026, 12, 31))))
                 .thenReturn(List.of(
                         row(1L, "Moradia", "1500.00"),

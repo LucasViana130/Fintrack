@@ -49,30 +49,58 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long>,
     // Transações já lançadas na conta dentro do período do extrato,
     // só com os campos que identificam uma linha. A prévia da
     // importação usa isto para marcar duplicadas sem uma consulta
-    // por linha do arquivo.
+    // por linha do arquivo. A duplicidade é por CONTA, sem olhar o
+    // autor: se o dono já lançou aquela linha na conta conjunta, o
+    // editor importar o mesmo extrato tem de ver a linha como
+    // duplicada — filtrar por quem importou deixaria a mesma
+    // despesa entrar duas vezes, uma por pessoa.
     @Query("""
             SELECT t.date, t.amount, t.type, t.description FROM Transaction t
-            WHERE t.createdBy.id = :createdById
-            AND t.account.id = :accountId
+            WHERE t.account.id = :accountId
             AND t.date >= :start
             AND t.date <= :end
             """)
     List<Object[]> findExistingForImport(
-            @Param("createdById") Long createdById,
             @Param("accountId") Long accountId,
             @Param("start") LocalDate start,
             @Param("end") LocalDate end
     );
 
+    // ---- Agregações: pessoal × conta específica ----
+    //
+    // Relatório e resumo pessoal somam só as contas de que a pessoa
+    // é DONA, de qualquer autor: o gasto que o editor lançou na
+    // conta conjunta entra no relatório do dono (é dinheiro dele),
+    // e nunca no relatório pessoal do editor (não é dinheiro dele,
+    // mesmo tendo sido ele quem lançou). Filtrar pelo autor, como
+    // era antes do compartilhamento, faria exatamente o contrário
+    // nos dois casos. Conta compartilhada COM a pessoa só entra
+    // quando ela pede o relatório daquela conta (variantes
+    // ByAccount abaixo, com acesso conferido no service).
+
     @Query("""
             SELECT COALESCE(SUM(t.amount), 0) FROM Transaction t
-            WHERE t.createdBy.id = :createdById
+            WHERE t.account.user.id = :ownerId
             AND t.type = :type
             AND t.date >= :start
             AND t.date < :endExclusive
             """)
-    BigDecimal sumByUserAndTypeAndPeriod(
-            @Param("createdById") Long createdById,
+    BigDecimal sumByOwnAccountsAndTypeAndPeriod(
+            @Param("ownerId") Long ownerId,
+            @Param("type") TransactionType type,
+            @Param("start") LocalDate start,
+            @Param("endExclusive") LocalDate endExclusive
+    );
+
+    @Query("""
+            SELECT COALESCE(SUM(t.amount), 0) FROM Transaction t
+            WHERE t.account.id = :accountId
+            AND t.type = :type
+            AND t.date >= :start
+            AND t.date < :endExclusive
+            """)
+    BigDecimal sumByAccountAndTypeAndPeriod(
+            @Param("accountId") Long accountId,
             @Param("type") TransactionType type,
             @Param("start") LocalDate start,
             @Param("endExclusive") LocalDate endExclusive
@@ -81,27 +109,50 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long>,
     @Query("""
             SELECT t.category.id, t.category.name, t.category.color, COALESCE(SUM(t.amount), 0)
             FROM Transaction t
-            WHERE t.createdBy.id = :createdById
+            WHERE t.account.user.id = :ownerId
             AND t.type = 'EXPENSE'
             AND t.date BETWEEN :startDate AND :endDate
             GROUP BY t.category.id, t.category.name, t.category.color
             ORDER BY SUM(t.amount) DESC
             """)
-    List<Object[]> sumExpensesByCategory(
-            @Param("createdById") Long createdById,
+    List<Object[]> sumExpensesByCategoryOwnAccounts(
+            @Param("ownerId") Long ownerId,
+            @Param("startDate") LocalDate startDate,
+            @Param("endDate") LocalDate endDate
+    );
+
+    @Query("""
+            SELECT t.category.id, t.category.name, t.category.color, COALESCE(SUM(t.amount), 0)
+            FROM Transaction t
+            WHERE t.account.id = :accountId
+            AND t.type = 'EXPENSE'
+            AND t.date BETWEEN :startDate AND :endDate
+            GROUP BY t.category.id, t.category.name, t.category.color
+            ORDER BY SUM(t.amount) DESC
+            """)
+    List<Object[]> sumExpensesByCategoryInAccount(
+            @Param("accountId") Long accountId,
             @Param("startDate") LocalDate startDate,
             @Param("endDate") LocalDate endDate
     );
 
     // Gasto do período agrupado por categoria, só das categorias
-    // pedidas. É a consulta dos orçamentos: uma ida ao banco traz o
-    // gasto de todas as categorias orçadas de uma vez, em vez de uma
-    // consulta por orçamento. Categoria sem gasto no período
-    // simplesmente não aparece no resultado (quem chama trata como 0).
+    // pedidas e só das contas de que o dono do orçamento é dono.
+    // É a consulta dos orçamentos: uma ida ao banco traz o gasto de
+    // todas as categorias orçadas de uma vez, em vez de uma consulta
+    // por orçamento. Categoria sem gasto no período simplesmente
+    // não aparece no resultado (quem chama trata como 0).
+    //
+    // O filtro é pelo dono da CONTA, não pelo autor do lançamento:
+    // gasto do editor na conta conjunta conta no orçamento do dono
+    // (a categoria é do livro-caixa dele), e gasto na conta que
+    // compartilharam com a pessoa nunca entra no orçamento pessoal
+    // dela — sem isso, orçamento em categoria padrão somaria o
+    // gasto conjunto no limite pessoal do convidado.
     @Query("""
             SELECT t.category.id, COALESCE(SUM(t.amount), 0)
             FROM Transaction t
-            WHERE t.createdBy.id = :createdById
+            WHERE t.account.user.id = :ownerId
             AND t.type = 'EXPENSE'
             AND t.category.id IN :categoryIds
             AND t.date >= :start
@@ -109,7 +160,7 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long>,
             GROUP BY t.category.id
             """)
     List<Object[]> sumExpensesByCategoryIdsAndPeriod(
-            @Param("createdById") Long createdById,
+            @Param("ownerId") Long ownerId,
             @Param("categoryIds") Collection<Long> categoryIds,
             @Param("start") LocalDate start,
             @Param("endExclusive") LocalDate endExclusive
@@ -120,13 +171,28 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long>,
                    COALESCE(SUM(CASE WHEN t.type = 'INCOME' THEN t.amount ELSE 0 END), 0),
                    COALESCE(SUM(CASE WHEN t.type = 'EXPENSE' THEN t.amount ELSE 0 END), 0)
             FROM Transaction t
-            WHERE t.createdBy.id = :createdById
+            WHERE t.account.user.id = :ownerId
             AND t.date >= :startDate
             GROUP BY EXTRACT(YEAR FROM t.date), EXTRACT(MONTH FROM t.date)
             ORDER BY EXTRACT(YEAR FROM t.date), EXTRACT(MONTH FROM t.date)
             """)
-    List<Object[]> findMonthlyEvolution(
-            @Param("createdById") Long createdById,
+    List<Object[]> findMonthlyEvolutionOwnAccounts(
+            @Param("ownerId") Long ownerId,
+            @Param("startDate") LocalDate startDate
+    );
+
+    @Query("""
+            SELECT EXTRACT(YEAR FROM t.date), EXTRACT(MONTH FROM t.date),
+                   COALESCE(SUM(CASE WHEN t.type = 'INCOME' THEN t.amount ELSE 0 END), 0),
+                   COALESCE(SUM(CASE WHEN t.type = 'EXPENSE' THEN t.amount ELSE 0 END), 0)
+            FROM Transaction t
+            WHERE t.account.id = :accountId
+            AND t.date >= :startDate
+            GROUP BY EXTRACT(YEAR FROM t.date), EXTRACT(MONTH FROM t.date)
+            ORDER BY EXTRACT(YEAR FROM t.date), EXTRACT(MONTH FROM t.date)
+            """)
+    List<Object[]> findMonthlyEvolutionInAccount(
+            @Param("accountId") Long accountId,
             @Param("startDate") LocalDate startDate
     );
 }

@@ -68,18 +68,22 @@ public interface RecurringTransactionRepository extends JpaRepository<RecurringT
             """)
     Optional<RecurringTransaction> findByIdWithDetails(@Param("id") Long id);
 
-    // Só as ativas do autor entram no alerta diário de recorrente
-    // (RecurringAlertService): ele avisa quem criou a regra. Mudar o
-    // destinatário para o dono da conta é da fatia de alertas.
+    // As regras ativas das contas de que a pessoa é DONA entram no
+    // alerta diário de recorrente (RecurringAlertService): quem
+    // recebe o aviso é o dono da conta, conforme o toggle dele —
+    // inclusive de regra que um editor criou na conta conjunta.
+    // Avisar o autor, como era antes, deixaria o dono sem saber do
+    // vencimento na própria conta e avisaria o convidado de uma
+    // conta que não é dele.
     @Query("""
             SELECT r FROM RecurringTransaction r
-            JOIN FETCH r.account
+            JOIN FETCH r.account a
             JOIN FETCH r.category
-            WHERE r.createdBy.id = :createdById
+            WHERE a.user.id = :ownerId
               AND r.active = true
             """)
-    List<RecurringTransaction> findByCreatedByIdAndActiveTrue(
-            @Param("createdById") Long createdById);
+    List<RecurringTransaction> findActiveByAccountOwnerId(
+            @Param("ownerId") Long ownerId);
 
     // Limpeza da revogação: desativa as regras ativas que o convidado
     // criou naquela conta, para elas não continuarem gerando

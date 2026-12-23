@@ -57,6 +57,15 @@ import java.util.TreeSet;
  * em si sai depois do commit, e se o Brevo falhar, vira log e a
  * operação financeira não é afetada.
  *
+ * <p><b>Quem é alertado é o dono da conta</b>, não quem lançou:
+ * orçamento é pessoal e o gasto que conta nele é o das contas do
+ * dono, de qualquer autor. Se o editor lança na conta conjunta e
+ * cruza a faixa, quem recebe o e-mail é o dono, conforme o toggle e
+ * o dedup dele — o editor não recebe alerta de orçamento alheio nem
+ * descobre limite ou faixa pelo comportamento do sistema. Por isso
+ * cada categoria/mês afetado carrega o dono da conta onde a despesa
+ * caiu, e a checagem agrupa por dono antes de avaliar.
+ *
  * <p><b>Só mês corrente e futuro:</b> importar um extrato antigo ou
  * gerar recorrentes atrasadas mexe em meses já fechados, e avisar
  * hoje que o orçamento de três meses atrás estourou não ajuda
@@ -100,20 +109,29 @@ public class BudgetAlertService {
         this.frontendUrl = semBarrasFinais(frontendUrl);
     }
 
-    /** Categoria e mês que uma operação de despesa pode ter afetado. */
-    public record AffectedCategoryMonth(Long categoryId, YearMonth month) {
+    /**
+     * Categoria e mês que uma operação de despesa pode ter afetado,
+     * junto do dono da conta onde ela caiu — é o orçamento dele que
+     * pode ter cruzado a faixa, mesmo que quem lançou tenha sido um
+     * editor convidado.
+     */
+    public record AffectedCategoryMonth(Long categoryId, YearMonth month, User accountOwner) {
     }
 
     /** Atalho para os caminhos que têm as transações em mãos. */
     public static List<AffectedCategoryMonth> affectedBy(Collection<Transaction> transactions) {
         // Só despesa conta para orçamento; receita na mesma categoria
         // nem existe (tipo da categoria é fixo), mas filtrar aqui
-        // deixa a intenção explícita para quem chama.
+        // deixa a intenção explícita para quem chama. O dono vem da
+        // conta de cada lançamento, nunca de quem chamou a operação.
+        // Sem distinct aqui: User não tem equals por id, então pares
+        // iguais de donos diferentes não fundiriam — quem funde é o
+        // agrupamento por dono em checkAfterExpenseChange.
         return transactions.stream()
                 .filter(t -> t != null && t.getType() == TransactionType.EXPENSE)
                 .map(t -> new AffectedCategoryMonth(
-                        t.getCategory().getId(), YearMonth.from(t.getDate())))
-                .distinct()
+                        t.getCategory().getId(), YearMonth.from(t.getDate()),
+                        t.getAccount().getUser()))
                 .toList();
     }
 
@@ -126,14 +144,31 @@ public class BudgetAlertService {
      * colateral, e a operação financeira não pode falhar porque o
      * Brevo está fora do ar.
      */
-    public void checkAfterExpenseChange(User user, Collection<AffectedCategoryMonth> affected) {
-        try {
-            doCheck(user, affected);
-        } catch (Exception e) {
-            // Sem dado financeiro no log: só o id do usuário e o erro.
-            log.error("Falha na checagem de alertas de orçamento do usuário {}: {}",
-                    user.getId(), e.getMessage());
+    public void checkAfterExpenseChange(Collection<AffectedCategoryMonth> affected) {
+        if (affected == null || affected.isEmpty()) {
+            return;
         }
+        // Agrupa por dono de conta: uma operação pode tocar contas de
+        // donos diferentes (mover lançamento da conta conjunta para a
+        // pessoal, por exemplo), e cada dono é avaliado com o toggle,
+        // os orçamentos e o dedup dele. Falha de um dono não impede
+        // os demais nem a operação financeira.
+        Map<Long, User> ownersById = new LinkedHashMap<>();
+        Map<Long, List<AffectedCategoryMonth>> affectedByOwnerId = new LinkedHashMap<>();
+        for (AffectedCategoryMonth item : affected) {
+            User owner = item.accountOwner();
+            ownersById.putIfAbsent(owner.getId(), owner);
+            affectedByOwnerId.computeIfAbsent(owner.getId(), id -> new ArrayList<>()).add(item);
+        }
+        affectedByOwnerId.forEach((ownerId, ownerAffected) -> {
+            try {
+                doCheck(ownersById.get(ownerId), ownerAffected);
+            } catch (Exception e) {
+                // Sem dado financeiro no log: só o id do usuário e o erro.
+                log.error("Falha na checagem de alertas de orçamento do usuário {}: {}",
+                        ownerId, e.getMessage());
+            }
+        });
     }
 
     private void doCheck(User user, Collection<AffectedCategoryMonth> affected) {

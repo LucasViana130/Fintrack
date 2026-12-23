@@ -118,8 +118,8 @@ class BudgetAlertServiceTest {
         alertsEnabled();
         spentIn(DECEMBER, "850.00");
 
-        service.checkAfterExpenseChange(user,
-                List.of(new AffectedCategoryMonth(7L, DECEMBER)));
+        service.checkAfterExpenseChange(
+                List.of(new AffectedCategoryMonth(7L, DECEMBER, user)));
 
         ArgumentCaptor<String> subject = ArgumentCaptor.forClass(String.class);
         ArgumentCaptor<String> text = ArgumentCaptor.forClass(String.class);
@@ -138,8 +138,8 @@ class BudgetAlertServiceTest {
         alertsEnabled();
         spentIn(DECEMBER, "1200.00");
 
-        service.checkAfterExpenseChange(user,
-                List.of(new AffectedCategoryMonth(7L, DECEMBER)));
+        service.checkAfterExpenseChange(
+                List.of(new AffectedCategoryMonth(7L, DECEMBER, user)));
 
         verify(emailSender, times(1)).sendEmail(
                 anyString(), anyString(), anyString(), anyString(), anyString(), anyString());
@@ -156,8 +156,8 @@ class BudgetAlertServiceTest {
                 .willReturn(List.of(EmailAlertSend.builder().user(user)
                         .alertType("BUDGET").dedupKey("BUDGET:7:2026-12:80").build()));
 
-        service.checkAfterExpenseChange(user,
-                List.of(new AffectedCategoryMonth(7L, DECEMBER)));
+        service.checkAfterExpenseChange(
+                List.of(new AffectedCategoryMonth(7L, DECEMBER, user)));
 
         verify(emailSender, never()).sendEmail(
                 anyString(), anyString(), anyString(), anyString(), anyString(), anyString());
@@ -173,8 +173,8 @@ class BudgetAlertServiceTest {
                 .willReturn(List.of(EmailAlertSend.builder().user(user)
                         .alertType("BUDGET").dedupKey("BUDGET:7:2026-12:80").build()));
 
-        service.checkAfterExpenseChange(user,
-                List.of(new AffectedCategoryMonth(7L, DECEMBER)));
+        service.checkAfterExpenseChange(
+                List.of(new AffectedCategoryMonth(7L, DECEMBER, user)));
 
         verify(emailSender, times(1)).sendEmail(
                 anyString(), anyString(), anyString(), anyString(), anyString(), anyString());
@@ -188,8 +188,8 @@ class BudgetAlertServiceTest {
         alertsEnabled();
         spentIn(DECEMBER, "799.99");
 
-        service.checkAfterExpenseChange(user,
-                List.of(new AffectedCategoryMonth(7L, DECEMBER)));
+        service.checkAfterExpenseChange(
+                List.of(new AffectedCategoryMonth(7L, DECEMBER, user)));
 
         verify(emailSender, never()).sendEmail(
                 anyString(), anyString(), anyString(), anyString(), anyString(), anyString());
@@ -200,8 +200,8 @@ class BudgetAlertServiceTest {
     void check_preferenceOff_sendsNothing() {
         given(preferenceRepository.findById(1L)).willReturn(Optional.empty());
 
-        service.checkAfterExpenseChange(user,
-                List.of(new AffectedCategoryMonth(7L, DECEMBER)));
+        service.checkAfterExpenseChange(
+                List.of(new AffectedCategoryMonth(7L, DECEMBER, user)));
 
         verify(emailSender, never()).sendEmail(
                 anyString(), anyString(), anyString(), anyString(), anyString(), anyString());
@@ -215,10 +215,10 @@ class BudgetAlertServiceTest {
         spentIn(DECEMBER, "850.00");
         spentIn(JANUARY, "1100.00");
 
-        service.checkAfterExpenseChange(user, List.of(
-                new AffectedCategoryMonth(7L, DECEMBER),
-                new AffectedCategoryMonth(7L, JANUARY),
-                new AffectedCategoryMonth(7L, DECEMBER)));
+        service.checkAfterExpenseChange(List.of(
+                new AffectedCategoryMonth(7L, DECEMBER, user),
+                new AffectedCategoryMonth(7L, JANUARY, user),
+                new AffectedCategoryMonth(7L, DECEMBER, user)));
 
         ArgumentCaptor<String> text = ArgumentCaptor.forClass(String.class);
         verify(emailSender, times(1)).sendEmail(
@@ -234,8 +234,8 @@ class BudgetAlertServiceTest {
     void check_pastMonth_sendsNothing() {
         alertsEnabled();
 
-        service.checkAfterExpenseChange(user,
-                List.of(new AffectedCategoryMonth(7L, YearMonth.of(2026, 11))));
+        service.checkAfterExpenseChange(
+                List.of(new AffectedCategoryMonth(7L, YearMonth.of(2026, 11), user)));
 
         verify(emailSender, never()).sendEmail(
                 anyString(), anyString(), anyString(), anyString(), anyString(), anyString());
@@ -250,8 +250,8 @@ class BudgetAlertServiceTest {
                         .budgetAlertsEnabled(true).build()));
         given(emailSender.isConfigured()).willReturn(false);
 
-        service.checkAfterExpenseChange(user,
-                List.of(new AffectedCategoryMonth(7L, DECEMBER)));
+        service.checkAfterExpenseChange(
+                List.of(new AffectedCategoryMonth(7L, DECEMBER, user)));
 
         verify(sendRepository, never()).saveAll(anyCollection());
         verify(emailSender, never()).sendEmail(
@@ -267,8 +267,8 @@ class BudgetAlertServiceTest {
                 anyString(), anyString(), anyString()))
                 .willThrow(new RuntimeException("Brevo fora do ar"));
 
-        assertThatCode(() -> service.checkAfterExpenseChange(user,
-                List.of(new AffectedCategoryMonth(7L, DECEMBER))))
+        assertThatCode(() -> service.checkAfterExpenseChange(
+                List.of(new AffectedCategoryMonth(7L, DECEMBER, user))))
                 .doesNotThrowAnyException();
     }
 
@@ -281,15 +281,15 @@ class BudgetAlertServiceTest {
         given(budgetRepository.findByUserIdAndCategoryIdIn(eq(1L), anyCollection()))
                 .willReturn(List.of());
 
-        service.checkAfterExpenseChange(user,
-                List.of(new AffectedCategoryMonth(7L, DECEMBER)));
+        service.checkAfterExpenseChange(
+                List.of(new AffectedCategoryMonth(7L, DECEMBER, user)));
 
         verify(emailSender, never()).sendEmail(
                 anyString(), anyString(), anyString(), anyString(), anyString(), anyString());
     }
 
     @Test
-    @DisplayName("affectedBy ignora receita e funde categoria/mês repetidos")
+    @DisplayName("affectedBy ignora receita e carrega o dono da conta, não o autor")
     void affectedBy_filtersIncomeAndDeduplicates() {
         Transaction expense = TestFixtures.transaction(user,
                 TestFixtures.account(10L, user), category);
@@ -302,8 +302,12 @@ class BudgetAlertServiceTest {
         income.setType(TransactionType.INCOME);
         income.setDate(LocalDate.of(2026, 12, 5));
 
+        // Repetidos não fundem aqui (quem funde é o agrupamento por
+        // dono na checagem); receita fica fora.
         assertThat(BudgetAlertService.affectedBy(List.of(expense, sameMonth, income)))
-                .containsExactly(new AffectedCategoryMonth(7L, DECEMBER));
+                .containsExactly(
+                        new AffectedCategoryMonth(7L, DECEMBER, user),
+                        new AffectedCategoryMonth(7L, DECEMBER, user));
     }
 
     // A URL do front vem de variável de ambiente e pode vir com
@@ -321,8 +325,8 @@ class BudgetAlertServiceTest {
                 sendRepository, emailSender, clock,
                 "https://fintrack-web-rosy.vercel.app" + slashes);
 
-        serviceWithSlashes.checkAfterExpenseChange(user,
-                List.of(new AffectedCategoryMonth(7L, DECEMBER)));
+        serviceWithSlashes.checkAfterExpenseChange(
+                List.of(new AffectedCategoryMonth(7L, DECEMBER, user)));
 
         ArgumentCaptor<String> text = ArgumentCaptor.forClass(String.class);
         ArgumentCaptor<String> html = ArgumentCaptor.forClass(String.class);
@@ -335,5 +339,67 @@ class BudgetAlertServiceTest {
         assertThat(html.getValue())
                 .contains("href=\"https://fintrack-web-rosy.vercel.app/budgets\"")
                 .doesNotContain("vercel.app//");
+    }
+
+    @Test
+    @DisplayName("gasto do editor na conta conjunta alerta o dono, não o editor")
+    void check_editorExpense_alertsAccountOwner() {
+        alertsEnabled();
+        spentIn(DECEMBER, "850.00");
+        User editor = TestFixtures.user(2L);
+        Transaction byEditor = TestFixtures.transaction(editor,
+                TestFixtures.account(10L, user), category);
+        byEditor.setDate(LocalDate.of(2026, 12, 10));
+
+        service.checkAfterExpenseChange(BudgetAlertService.affectedBy(List.of(byEditor)));
+
+        // E-mail para o dono da conta (user), com o dedup dele.
+        verify(emailSender, times(1)).sendEmail(
+                eq(user.getEmail()), eq(user.getName()),
+                anyString(), anyString(), anyString(), anyString());
+        verify(emailSender, never()).sendEmail(
+                eq(editor.getEmail()), anyString(),
+                anyString(), anyString(), anyString(), anyString());
+        assertThat(recordedSends()).singleElement()
+                .extracting(EmailAlertSend::getUser)
+                .isEqualTo(user);
+        // Toggle e orçamento consultados são os do dono, não os do editor.
+        verify(preferenceRepository, never()).findById(2L);
+        verify(budgetRepository, never()).findByUserIdAndCategoryIdIn(eq(2L), anyCollection());
+    }
+
+    @Test
+    @DisplayName("operação tocando contas de dois donos avalia os dois orçamentos")
+    void check_twoAccountOwners_alertsBoth() {
+        alertsEnabled();
+        spentIn(DECEMBER, "850.00");
+        User otherOwner = TestFixtures.user(2L);
+        Category otherCategory = TestFixtures.category(8L, otherOwner);
+        Budget otherBudget = TestFixtures.budget(otherOwner, otherCategory);
+        otherBudget.setMonthlyLimit(new BigDecimal("1000.00"));
+        lenient().when(preferenceRepository.findById(2L)).thenReturn(Optional.of(
+                AlertPreference.builder().userId(2L)
+                        .budgetAlertsEnabled(true).build()));
+        lenient().when(budgetRepository.findByUserIdAndCategoryIdIn(eq(2L), anyCollection()))
+                .thenReturn(List.of(otherBudget));
+        lenient().when(sendRepository.findByUserIdAndDedupKeyIn(eq(2L), anyCollection()))
+                .thenReturn(List.of());
+        given(transactionRepository.sumExpensesByCategoryIdsAndPeriod(
+                eq(2L), eq(List.of(8L)), eq(DECEMBER.atDay(1)),
+                eq(DECEMBER.plusMonths(1).atDay(1))))
+                .willReturn(List.<Object[]>of(new Object[]{8L, new BigDecimal("900.00")}));
+
+        // Mover lançamento da conta conjunta para a pessoal toca os
+        // dois donos na mesma operação.
+        service.checkAfterExpenseChange(List.of(
+                new AffectedCategoryMonth(7L, DECEMBER, user),
+                new AffectedCategoryMonth(8L, DECEMBER, otherOwner)));
+
+        verify(emailSender, times(1)).sendEmail(
+                eq(user.getEmail()), anyString(), anyString(), anyString(),
+                anyString(), anyString());
+        verify(emailSender, times(1)).sendEmail(
+                eq(otherOwner.getEmail()), anyString(), anyString(), anyString(),
+                anyString(), anyString());
     }
 }

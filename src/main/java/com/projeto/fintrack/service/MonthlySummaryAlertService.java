@@ -47,6 +47,11 @@ import java.util.stream.Collectors;
  * ganhar nem gastar. Como transferência vive em tabela própria e
  * as somas aqui olham só transações, ela nem aparece.
  *
+ * <p><b>Só o pessoal:</b> o resumo soma as contas de que a pessoa é
+ * dona, de qualquer autor — gasto do editor na conta conjunta entra
+ * no resumo do dono, e conta compartilhada com a pessoa não entra
+ * no resumo pessoal dela. É a mesma regra do relatório sem filtro.
+ *
  * <p><b>Mês sem movimento:</b> pulamos o envio. Resumo zerado todo
  * mês para quem não usou o sistema é ruído, não informação — e sem
  * registrar envio, se a pessoa lançar algo do mês anterior ainda
@@ -158,9 +163,9 @@ public class MonthlySummaryAlertService {
 
         LocalDate start = month.atDay(1);
         LocalDate endExclusive = month.plusMonths(1).atDay(1);
-        BigDecimal income = transactionRepository.sumByUserAndTypeAndPeriod(
+        BigDecimal income = transactionRepository.sumByOwnAccountsAndTypeAndPeriod(
                 user.getId(), TransactionType.INCOME, start, endExclusive);
-        BigDecimal expenses = transactionRepository.sumByUserAndTypeAndPeriod(
+        BigDecimal expenses = transactionRepository.sumByOwnAccountsAndTypeAndPeriod(
                 user.getId(), TransactionType.EXPENSE, start, endExclusive);
 
         if (income.signum() == 0 && expenses.signum() == 0) {
@@ -170,7 +175,7 @@ public class MonthlySummaryAlertService {
         }
 
         List<CategoryTotal> topCategories = transactionRepository
-                .sumExpensesByCategory(user.getId(), start, month.atEndOfMonth())
+                .sumExpensesByCategoryOwnAccounts(user.getId(), start, month.atEndOfMonth())
                 .stream()
                 .limit(TOP_CATEGORIES)
                 .map(row -> new CategoryTotal((String) row[1], (BigDecimal) row[3]))

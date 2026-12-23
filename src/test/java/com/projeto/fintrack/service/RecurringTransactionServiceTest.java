@@ -136,7 +136,7 @@ class RecurringTransactionServiceTest {
         assertThat(response.createdByName()).isEqualTo("Dona");
         assertThat(response.accountRole()).isEqualTo(AccountRole.OWNER);
         // Ocorrência gerada passa pela checagem centralizada de alertas.
-        verify(budgetAlertService).checkAfterExpenseChange(eq(user), anyCollection());
+        verify(budgetAlertService).checkAfterExpenseChange(anyCollection());
     }
 
     @Test
@@ -234,7 +234,7 @@ class RecurringTransactionServiceTest {
         assertThat(captor.getValue().getCreatedBy()).isEqualTo(editor);
         // A despesa caiu na conta da dona: quem pode ser alertado do
         // orçamento é ela, não o editor que criou a regra.
-        verify(budgetAlertService).checkAfterExpenseChange(eq(user), anyCollection());
+        verify(budgetAlertService).checkAfterExpenseChange(anyCollection());
     }
 
     @Test
@@ -346,7 +346,7 @@ class RecurringTransactionServiceTest {
         assertThat(captor.getValue().getCreatedBy()).isEqualTo(user);
         assertThat(captor.getValue().getAccount()).isEqualTo(account);
         // Alerta de orçamento é da dona da conta, não do leitor.
-        verify(budgetAlertService).checkAfterExpenseChange(eq(user), anyCollection());
+        verify(budgetAlertService).checkAfterExpenseChange(anyCollection());
     }
 
     @Test
@@ -362,7 +362,7 @@ class RecurringTransactionServiceTest {
         ArgumentCaptor<Transaction> captor = ArgumentCaptor.forClass(Transaction.class);
         verify(transactionRepository).save(captor.capture());
         assertThat(captor.getValue().getCreatedBy()).isEqualTo(user);
-        verify(budgetAlertService).checkAfterExpenseChange(eq(user), anyCollection());
+        verify(budgetAlertService).checkAfterExpenseChange(anyCollection());
     }
 
     @Test
@@ -571,8 +571,8 @@ class RecurringTransactionServiceTest {
         service.generateDue(editor);
 
         verify(transactionRepository, times(2)).save(any(Transaction.class));
-        verify(budgetAlertService).checkAfterExpenseChange(eq(user), anyCollection());
-        verify(budgetAlertService).checkAfterExpenseChange(eq(editor), anyCollection());
+        verify(budgetAlertService).checkAfterExpenseChange(anyCollection());
+        verify(budgetAlertService).checkAfterExpenseChange(anyCollection());
     }
 
     @Test

@@ -23,7 +23,6 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -96,7 +95,7 @@ public class RecurringTransactionService {
 
         // Já gera o que estiver vencido desde o mês inicial, para o
         // lançamento aparecer na hora em vez de só na próxima listagem.
-        checkBudgetAlerts(account.getUser(), generateDueFor(saved));
+        checkBudgetAlerts(generateDueFor(saved));
 
         return toResponse(saved, access.role());
     }
@@ -151,7 +150,7 @@ public class RecurringTransactionService {
         }
 
         RecurringTransaction saved = recurringRepository.save(recurring);
-        checkBudgetAlerts(account.getUser(), generateDueFor(saved));
+        checkBudgetAlerts(generateDueFor(saved));
         return toResponse(saved, access.role());
     }
 
@@ -181,26 +180,14 @@ public class RecurringTransactionService {
      */
     @Transactional
     public void generateDue(User user) {
-        // Gera tudo primeiro e checa alertas uma vez só por dono de
-        // conta no fim: o catch-up de vários meses/regras não pode
-        // virar enxurrada, e o alerta de orçamento é do dono da conta
-        // onde a despesa caiu — não de quem visitou a tela, que pode
-        // ser um convidado sem orçamento nenhum naquela categoria.
-        Map<Long, User> ownersById = new LinkedHashMap<>();
-        Map<Long, List<Transaction>> generatedByOwnerId = new LinkedHashMap<>();
+        // Gera tudo primeiro e checa alertas uma vez só no fim (ver
+        // checkBudgetAlerts).
+        List<Transaction> generated = new ArrayList<>();
         for (RecurringTransaction recurring
                 : recurringRepository.findActiveVisibleToUser(user.getId())) {
-            List<Transaction> generated = generateDueFor(recurring);
-            if (!generated.isEmpty()) {
-                User owner = recurring.getAccount().getUser();
-                ownersById.putIfAbsent(owner.getId(), owner);
-                generatedByOwnerId
-                        .computeIfAbsent(owner.getId(), id -> new ArrayList<>())
-                        .addAll(generated);
-            }
+            generated.addAll(generateDueFor(recurring));
         }
-        generatedByOwnerId.forEach((ownerId, generated) ->
-                checkBudgetAlerts(ownersById.get(ownerId), generated));
+        checkBudgetAlerts(generated);
     }
 
     /**
@@ -220,9 +207,14 @@ public class RecurringTransactionService {
         return recurringRepository.deactivateByAccountIdAndCreatedById(accountId, guestUserId);
     }
 
-    private void checkBudgetAlerts(User accountOwner, List<Transaction> generated) {
+    // Uma checagem só para tudo que foi gerado: o BudgetAlertService
+    // agrupa por dono de conta, então o catch-up de vários
+    // meses/regras (inclusive de contas de donos diferentes) não
+    // vira enxurrada, e cada alerta vai para o dono da conta onde a
+    // despesa caiu — não para quem visitou a tela.
+    private void checkBudgetAlerts(List<Transaction> generated) {
         budgetAlertService.checkAfterExpenseChange(
-                accountOwner, BudgetAlertService.affectedBy(generated));
+                BudgetAlertService.affectedBy(generated));
     }
 
     /**

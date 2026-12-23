@@ -49,6 +49,11 @@ import java.util.stream.Collectors;
  * algo "venceu ontem" não ajuda a se planejar, e o lançamento já foi
  * gerado pela geração preguiçosa de qualquer forma.
  *
+ * <p><b>Quem recebe é o dono da conta</b>, conforme o toggle dele —
+ * inclusive de regra que um editor criou na conta conjunta. Avisar
+ * o autor da regra deixaria o dono sem saber do vencimento na
+ * própria conta. Convidado não recebe aviso de conta alheia.
+ *
  * <p><b>Um e-mail por usuário e rodada:</b> se três contas vencem na
  * janela, chega um e-mail só listando as três, não três e-mails. A
  * trava contra repetição continua por ocorrência: cada uma vira uma
@@ -152,7 +157,7 @@ public class RecurringAlertService {
 
         List<Occurrence> due = new ArrayList<>();
         for (RecurringTransaction rule
-                : recurringRepository.findByCreatedByIdAndActiveTrue(user.getId())) {
+                : recurringRepository.findActiveByAccountOwnerId(user.getId())) {
             due.addAll(occurrencesInWindow(rule, today, windowEnd));
         }
         if (due.isEmpty()) {

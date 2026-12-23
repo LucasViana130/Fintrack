@@ -4,6 +4,7 @@ import com.projeto.fintrack.domain.entity.Account;
 import com.projeto.fintrack.domain.entity.Category;
 import com.projeto.fintrack.domain.entity.Transaction;
 import com.projeto.fintrack.domain.entity.User;
+import com.projeto.fintrack.domain.enums.AccountRole;
 import com.projeto.fintrack.domain.enums.ImportRowStatus;
 import com.projeto.fintrack.domain.enums.TransactionType;
 import com.projeto.fintrack.domain.exception.BusinessException;
@@ -11,7 +12,6 @@ import com.projeto.fintrack.domain.exception.ResourceNotFoundException;
 import com.projeto.fintrack.dto.request.ImportTransactionsRequest;
 import com.projeto.fintrack.dto.response.ImportPreviewResponse;
 import com.projeto.fintrack.dto.response.ImportResultResponse;
-import com.projeto.fintrack.repository.AccountRepository;
 import com.projeto.fintrack.repository.CategoryRepository;
 import com.projeto.fintrack.repository.TransactionRepository;
 import com.projeto.fintrack.service.CsvStatementParser.ParsedRow;
@@ -40,6 +40,14 @@ import java.util.Set;
  * escolher a categoria de cada uma. Na confirmação, a tela devolve
  * as linhas marcadas e tudo é gravado numa transação de banco só:
  * ou entram todas, ou nenhuma.
+ *
+ * <p><b>Conta compartilhada:</b> importar é escrever, então exige
+ * editor na conta (leitor recebe 403, terceiro 404). A categoria de
+ * cada linha segue o livro-caixa da conta — padrão ou do dono dela,
+ * nunca categoria própria do editor — e a duplicidade é por conta,
+ * sem olhar o autor: linha que o dono já lançou aparece como
+ * duplicada para o editor importar o mesmo extrato. O alerta de
+ * orçamento do lote vai para o dono da conta.
  */
 @Service
 @RequiredArgsConstructor
@@ -49,7 +57,7 @@ public class TransactionImportService {
     static final long MAX_FILE_SIZE_BYTES = 1024L * 1024L;
 
     private final TransactionRepository transactionRepository;
-    private final AccountRepository accountRepository;
+    private final AccountAccessService accountAccessService;
     private final CategoryRepository categoryRepository;
     private final UserService userService;
     private final CsvStatementParser parser;
@@ -65,7 +73,7 @@ public class TransactionImportService {
     @Transactional(readOnly = true)
     public ImportPreviewResponse preview(MultipartFile file, Long accountId) {
         User user = userService.getAuthenticatedUser();
-        Account account = getActiveAccountOfUser(accountId, user.getId());
+        Account account = requireWritableAccount(accountId, user);
 
         if (file == null || file.isEmpty()) {
             throw new BusinessException("Selecione o arquivo CSV do extrato.");
@@ -76,7 +84,7 @@ public class TransactionImportService {
         }
 
         List<ParsedRow> parsed = parser.parse(readBytes(file), LocalDate.now(clock));
-        Set<String> existing = existingKeys(user.getId(), account.getId(), parsed);
+        Set<String> existing = existingKeys(account.getId(), parsed);
         Set<String> seenInFile = new HashSet<>();
 
         List<ImportPreviewResponse.ImportPreviewRowResponse> rows = new ArrayList<>(parsed.size());
@@ -120,7 +128,7 @@ public class TransactionImportService {
     @Transactional
     public ImportResultResponse importRows(ImportTransactionsRequest request) {
         User user = userService.getAuthenticatedUser();
-        Account account = getActiveAccountOfUser(request.accountId(), user.getId());
+        Account account = requireWritableAccount(request.accountId(), user);
 
         if (request.rows() == null || request.rows().isEmpty()) {
             throw new BusinessException("Nenhuma linha selecionada para importar.");
@@ -135,8 +143,12 @@ public class TransactionImportService {
         Map<Long, Category> categories = new HashMap<>();
         List<Transaction> transactions = new ArrayList<>(request.rows().size());
         for (ImportTransactionsRequest.ImportRowRequest row : request.rows()) {
+            // Categoria do livro-caixa da conta (padrão ou do dono
+            // dela): categoria própria do editor responde 404 aqui,
+            // igual a categoria inexistente.
             Category category = categories.computeIfAbsent(row.categoryId(),
-                    id -> categoryRepository.findAvailableByIdForUser(id, user.getId())
+                    id -> categoryRepository.findAvailableByIdForUser(
+                                    id, account.getUser().getId())
                             .orElseThrow(() -> new ResourceNotFoundException("Categoria", id)));
             if (!category.getType().equals(row.type())) {
                 throw new BusinessException(
@@ -159,7 +171,7 @@ public class TransactionImportService {
         // que estouram um orçamento gera um alerta consolidado por
         // categoria, não um e-mail por linha importada.
         budgetAlertService.checkAfterExpenseChange(
-                user, BudgetAlertService.affectedBy(transactions));
+                BudgetAlertService.affectedBy(transactions));
         return new ImportResultResponse(transactions.size());
     }
 
@@ -173,7 +185,7 @@ public class TransactionImportService {
 
     // Busca de uma vez os lançamentos existentes no período coberto
     // pelo arquivo, em vez de consultar linha a linha.
-    private Set<String> existingKeys(Long userId, Long accountId, List<ParsedRow> parsed) {
+    private Set<String> existingKeys(Long accountId, List<ParsedRow> parsed) {
         List<LocalDate> dates = parsed.stream()
                 .filter(ParsedRow::isValid)
                 .map(ParsedRow::date)
@@ -185,7 +197,7 @@ public class TransactionImportService {
         LocalDate end = dates.stream().max(LocalDate::compareTo).orElseThrow();
 
         Set<String> keys = new HashSet<>();
-        for (Object[] existing : transactionRepository.findExistingForImport(userId, accountId, start, end)) {
+        for (Object[] existing : transactionRepository.findExistingForImport(accountId, start, end)) {
             keys.add(duplicateKey(
                     (LocalDate) existing[0],
                     (BigDecimal) existing[1],
@@ -215,10 +227,17 @@ public class TransactionImportService {
                 row.line(), row.date(), row.description(), row.amount(), row.type(), status, message);
     }
 
-    private Account getActiveAccountOfUser(Long accountId, Long userId) {
-        Account account = accountRepository.findByIdAndUserId(accountId, userId)
-                .orElseThrow(() -> new ResourceNotFoundException("Conta", accountId));
-        if (!account.getActive()) {
+    /**
+     * Conta onde a pessoa pode importar: dono ou editor, e ativa.
+     * Terceiro recebe 404 (a conta não vaza), leitor recebe 403 e
+     * conta própria inativa continua sendo o erro de negócio de
+     * sempre — para convidado, conta desativada nem aparece (404 do
+     * serviço de acesso), então o erro de inativa só alcança o dono.
+     */
+    private Account requireWritableAccount(Long accountId, User user) {
+        Account account = accountAccessService
+                .requireAccess(accountId, user, AccountRole.EDITOR).account();
+        if (!Boolean.TRUE.equals(account.getActive())) {
             throw new BusinessException("A conta selecionada está inativa.");
         }
         return account;

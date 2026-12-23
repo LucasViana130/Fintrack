@@ -93,7 +93,7 @@ class RecurringAlertServiceTest {
         lenient().when(emailSender.isConfigured()).thenReturn(true);
         lenient().when(userRepository.findAllById(anyCollection()))
                 .thenReturn(List.of(user));
-        lenient().when(recurringRepository.findByCreatedByIdAndActiveTrue(1L))
+        lenient().when(recurringRepository.findActiveByAccountOwnerId(1L))
                 .thenReturn(List.of(rules));
         lenient().when(sendRepository.findByUserIdAndDedupKeyIn(eq(1L), anyCollection()))
                 .thenReturn(List.of());
@@ -253,5 +253,25 @@ class RecurringAlertServiceTest {
         assertThat(html.getValue())
                 .contains("href=\"https://fintrack-web-rosy.vercel.app/recurring\"")
                 .doesNotContain("vercel.app//");
+    }
+
+    @Test
+    @DisplayName("regra criada por editor na conta do dono alerta o dono")
+    void checkDueSoon_ruleCreatedByEditor_alertsAccountOwner() {
+        User editor = TestFixtures.user(2L);
+        RecurringTransaction byEditor = rule(10L, 16);
+        byEditor.setCreatedBy(editor);
+        optedInWithRules(byEditor);
+
+        RecurringAlertService.Result result = service.checkDueSoon();
+
+        assertThat(result.emailsSent()).isEqualTo(1);
+        // Destinatário é o dono da conta; o editor não recebe nada.
+        verify(emailSender).sendEmail(eq(user.getEmail()), eq(user.getName()),
+                anyString(), anyString(), anyString(), eq("alerta de recorrentes"));
+        verify(emailSender, never()).sendEmail(eq(editor.getEmail()), anyString(),
+                anyString(), anyString(), anyString(), anyString());
+        // A consulta é pelas contas do dono, não pelas regras do autor.
+        verify(recurringRepository).findActiveByAccountOwnerId(1L);
     }
 }

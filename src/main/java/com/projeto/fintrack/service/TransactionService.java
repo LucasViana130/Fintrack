@@ -83,8 +83,10 @@ public class TransactionService {
         businessMetrics.transactionCreated();
         // Checagem centralizada de alertas de orçamento: todo caminho
         // que mexe em despesa passa por ela (ver BudgetAlertService).
+        // O alerta é do dono da conta, não de quem lançou: quem
+        // resolve isso é o affectedBy, a partir da conta.
         budgetAlertService.checkAfterExpenseChange(
-                user, BudgetAlertService.affectedBy(List.of(saved)));
+                BudgetAlertService.affectedBy(List.of(saved)));
         return transactionMapper.toResponse(saved, access.role());
     }
 
@@ -151,8 +153,11 @@ public class TransactionService {
 
         validateCategoryType(request.type(), category);
 
-        // Editar pode mover a despesa de categoria ou de mês: os dois
-        // lados entram na checagem de alertas, o de origem e o de destino.
+        // Editar pode mover a despesa de categoria, de mês ou de
+        // conta: os dois lados entram na checagem de alertas, o de
+        // origem e o de destino, cada um com o dono da sua conta
+        // (mover da conta conjunta para a pessoal avalia os dois
+        // orçamentos). O lado de origem é capturado antes de mutar.
         List<BudgetAlertService.AffectedCategoryMonth> affected =
                 new ArrayList<>(BudgetAlertService.affectedBy(List.of(transaction)));
 
@@ -165,7 +170,7 @@ public class TransactionService {
 
         Transaction saved = transactionRepository.save(transaction);
         affected.addAll(BudgetAlertService.affectedBy(List.of(saved)));
-        budgetAlertService.checkAfterExpenseChange(user, affected);
+        budgetAlertService.checkAfterExpenseChange(affected);
         return transactionMapper.toResponse(saved, access.role());
     }
 
@@ -180,7 +185,7 @@ public class TransactionService {
         // Excluir não gera alerta novo por si só (o gasto cai), mas a
         // checagem roda igual: se a categoria já estava acima da
         // faixa sem aviso, o cruzamento é detectado aqui também.
-        budgetAlertService.checkAfterExpenseChange(user, affected);
+        budgetAlertService.checkAfterExpenseChange(affected);
     }
 
     /**
@@ -234,7 +239,7 @@ public class TransactionService {
         // Uma checagem só para o parcelamento inteiro, com todos os
         // meses afetados: nada de um e-mail por parcela.
         budgetAlertService.checkAfterExpenseChange(
-                user, BudgetAlertService.affectedBy(saved));
+                BudgetAlertService.affectedBy(saved));
         return saved.stream()
                 .map(installment -> transactionMapper.toResponse(installment, access.role()))
                 .toList();
@@ -270,7 +275,7 @@ public class TransactionService {
         List<BudgetAlertService.AffectedCategoryMonth> affected =
                 BudgetAlertService.affectedBy(installments);
         transactionRepository.deleteAll(installments);
-        budgetAlertService.checkAfterExpenseChange(user, affected);
+        budgetAlertService.checkAfterExpenseChange(affected);
     }
 
     /**

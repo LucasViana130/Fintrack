@@ -146,7 +146,7 @@ class TransactionServiceTest {
         assertThat(persisted.getDate()).isEqualTo(TestFixtures.DEFAULT_DATE);
         assertThat(persisted.getId()).isNull();
         // Despesa manual passa pela checagem centralizada de alertas.
-        verify(budgetAlertService).checkAfterExpenseChange(eq(user), anyCollection());
+        verify(budgetAlertService).checkAfterExpenseChange(anyCollection());
     }
 
     @Test
@@ -420,7 +420,7 @@ class TransactionServiceTest {
         assertThat(saved).extracting(Transaction::getDate).containsExactly(
                 LocalDate.of(2026, 3, 10), LocalDate.of(2026, 4, 10), LocalDate.of(2026, 5, 10));
         // Parcelamento inteiro, uma checagem só com todos os meses.
-        verify(budgetAlertService).checkAfterExpenseChange(eq(user), anyCollection());
+        verify(budgetAlertService).checkAfterExpenseChange(anyCollection());
     }
 
     @Test
