@@ -14,3 +14,4 @@ Um ADR não é documentação de como o código funciona hoje; é o registro de 
 | [0006](0006-saldo-calculado.md) | Saldo calculado a partir de transações e transferências | Aceito |
 | [0007](0007-observabilidade-local.md) | Observabilidade local completa, produção fechada | Aceito |
 | [0008](0008-contrato-openapi-snapshot.md) | Contrato travado pelo OpenAPI, sem Pact | Aceito |
+| [0009](0009-compartilhamento-de-conta.md) | Compartilhamento de uma conta, não da vida financeira inteira | Aceito |

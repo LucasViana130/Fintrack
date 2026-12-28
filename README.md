@@ -342,7 +342,7 @@ A documentação interativa completa (Swagger) fica disponível no perfil `dev`.
 ./mvnw verify   # unitários + integração (Testcontainers) + cobertura JaCoCo
 ```
 
-São 378 testes unitários cobrindo services, parser de CSV, filtros de segurança e observabilidade, com relógio injetável nos testes que dependem de data. Os testes de integração sobem um PostgreSQL real via Testcontainers e validam a aplicação inteira, incluindo as migrations. O relatório de cobertura do JaCoCo sai em `target/site/jacoco`.
+São 378 testes unitários cobrindo services, parser de CSV, filtros de segurança e observabilidade, com relógio injetável nos testes que dependem de data. Os 25 testes de integração sobem um PostgreSQL real via Testcontainers e validam a aplicação inteira, incluindo as migrations. O relatório de cobertura do JaCoCo sai em `target/site/jacoco`.
 
 **Contrato da API.** O OpenAPI gerado pelo springdoc tem snapshot versionado em [`docs/openapi.json`](docs/openapi.json): o teste de integração `OpenApiContractIT` reprova se o contrato gerado divergir do arquivo, e valida as respostas reais das rotas principais (login, transações paginadas, os três relatórios e o formato de erro) contra o schema publicado. No CI, um job com o [oasdiff](https://github.com/oasdiff/oasdiff) compara o snapshot novo com o da base e reprova mudança incompatível (rota removida, campo renomeado, tipo alterado). Mudança de contrato intencional regenera o snapshot com `./mvnw verify -Dit.test=OpenApiContractIT -Dopenapi.snapshot.update=true` e o diff do arquivo entra na revisão — ver [ADR 0008](docs/adr/0008-contrato-openapi-snapshot.md).
 
@@ -362,6 +362,7 @@ As decisões de arquitetura estão registradas como ADRs em [`docs/adr/`](docs/a
 - [**Saldo calculado, sem campo próprio**](docs/adr/0006-saldo-calculado.md) — derivado de transações e transferências na leitura; transferência tem tabela própria e não entra nos relatórios.
 - [**Observabilidade local, produção fechada**](docs/adr/0007-observabilidade-local.md) — Prometheus e Grafana provisionados na stack local; em produção o Actuator continua só com `health`/`info`.
 - [**Contrato travado pelo OpenAPI, sem Pact**](docs/adr/0008-contrato-openapi-snapshot.md) — snapshot versionado, quebra detectada no CI com oasdiff e resposta real validada contra o schema.
+- [**Compartilhamento de uma conta**](docs/adr/0009-compartilhamento-de-conta.md) — convite por e-mail com papel de leitor ou editor numa conta específica, autoria separada de visibilidade e totais pessoais sem misturar o dinheiro conjunto.
 
 **Schema versionado com Flyway.** Toda mudança de banco é uma migration numerada e imutável; o Hibernate só valida. Isso torna o estado do banco reproduzível em qualquer ambiente e o histórico do schema legível no repositório.
 
