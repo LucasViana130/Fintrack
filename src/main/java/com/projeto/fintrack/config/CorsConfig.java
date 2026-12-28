@@ -20,7 +20,12 @@ public class CorsConfig {
         CorsConfiguration config = new CorsConfiguration();
 
         config.setAllowedOrigins(allowedOrigins);
-        config.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
+        // PATCH entra porque trocar o papel de quem tem acesso a uma
+        // conta compartilhada é o primeiro endpoint PATCH da API — e
+        // método fora desta lista faz o Spring recusar a requisição
+        // com 403 "Invalid CORS request" antes de ela chegar ao
+        // controller, mesmo vindo de origem permitida.
+        config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         config.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "X-Requested-With",
                 // Quem chama pode mandar o próprio ID de correlação;
                 // sem liberar aqui, o navegador barra a requisição.
